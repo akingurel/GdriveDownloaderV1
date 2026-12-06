@@ -19,20 +19,20 @@ Tarayıcıda oynayan videoyu tek tıkla bilgisayarına ya da diske hiç yazmadan
 
 ### 1. Uygulama
 
-Hazır exe: `dist\VideoIndirici.exe`. Kaynaktan çalıştırmak için:
-
 ```powershell
 pip install customtkinter yt-dlp pyinstaller
-python gdrive_gui.py
+powershell -ExecutionPolicy Bypass -File install.ps1 -Build
 ```
 
-Exe üretmek için: `python -m PyInstaller GDriveIndirici.spec`
+Bu komut uygulamayı paketler ve sabit bir yere kurar: `%LOCALAPPDATA%\Programs\VideoIndirici\VideoIndirici.exe`. Başlat menüsüne ve masaüstüne **Video İndirici** kısayolu ekler, eklentinin uygulamayı açabilmesi için `videoindirici://` protokolünü kaydeder. Kod değiştiğinde aynı komutu yeniden çalıştırmak yeterli: kısayollar ve eklenti olduğu gibi çalışmaya devam eder. (Uygulama açıksa betik kapatmanızı ister. `install.bat` da aynı işi yapar ama paketlemez.)
 
-Yüksek çözünürlüklerde görüntü ve sesi birleştirmek ve HLS/DASH akışları için **FFmpeg** gerekir (`winget install Gyan.FFmpeg`).
+Geliştirirken doğrudan çalıştırmak için: `python gdrive_gui.py`
 
-### 2. Protokol kaydı
+Yüksek çözünürlüklerde görüntü ve sesi birleştirmek ve HLS/DASH akışları için **FFmpeg** gerekir (`winget install Gyan.FFmpeg`). YouTube için kurulu bir JavaScript çalıştırıcısı (Node, Deno ya da Bun) varsa otomatik kullanılır; yoksa bazı formatlar eksik kalabilir.
 
-`install_protocol.bat` dosyasını çalıştırın. Bu, uygulama kapalıyken eklentinin onu açabilmesi için `videoindirici://` protokolünü kaydeder. Exe'nin yeri değişirse yeniden çalıştırın.
+### 2. yt-dlp güncellemeleri
+
+Siteler sık değiştiği için uygulama, günde en fazla bir kez, yt-dlp'nin resmi GitHub sürümünü kontrol eder. Yeni sürümü `%APPDATA%\VideoIndirici\yt-dlp` klasörüne indirir, SHA-256 ile doğrular, açılabildiğini dener ve bir sonraki açılışta kullanır. Sağ üstte kullanılan sürüm yazar. Yeni sürüm açılamazsa uygulama exe'ye gömülü sürümle çalışmaya devam eder.
 
 ### 3. Eklenti
 

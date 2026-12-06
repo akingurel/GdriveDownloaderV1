@@ -12,8 +12,10 @@ from urllib.parse import parse_qs, urlparse
 
 import customtkinter as ctk
 
+import ytdlp_loader  # noqa: F401  yt-dlp'yi içe aktaran her modülden önce gelmeli
 import bridge
 import jobs
+import ytdlp_update
 
 APP_NAME = "Video İndirici"
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -270,10 +272,27 @@ class VideoIndiriciApp(ctk.CTk):
         self.refresh_history()
         self.set_target(TARGET_DRIVE if cfg.get("last_target") == "drive" else TARGET_LOCAL)
         threading.Thread(target=self.worker_loop, daemon=True).start()
+        threading.Thread(target=self.update_ytdlp, daemon=True).start()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(80, self.pump_events)
         if initial_url:
             self.after(300, lambda: self.accept_job(jobs.Job(page_url=initial_url), from_protocol=True))
+
+    @staticmethod
+    def ytdlp_text():
+        import yt_dlp.version
+        where = "güncellendi" if ytdlp_loader.SOURCE == "updated" else "yerleşik"
+        return f"yt-dlp {yt_dlp.version.__version__} · {where}"
+
+    def update_ytdlp(self):
+        """Arka planda, günde en fazla bir kez: siteler değiştikçe indirmeler bozulmasın."""
+        import yt_dlp.version
+        try:
+            new = ytdlp_update.check_and_update(yt_dlp.version.__version__)
+        except Exception:
+            return  # internet yok, GitHub erişilemez vb.: eldeki sürümle devam
+        if new:
+            self.ui_events.put(("ytdlp_ready", new))
 
     def on_close(self):
         """Pencere kapanırken yarım işleri durdur: Drive'da kesik dosya, diskte çerez kalmasın."""
@@ -322,7 +341,9 @@ class VideoIndiriciApp(ctk.CTk):
             header, text=("●  Eklenti bağlantısı açık" if connected else "●  Eklenti bağlantısı kapalı"),
             font=font(12), text_color=OK if connected else WARN,
         )
-        self.bridge_label.grid(row=0, column=2, rowspan=2, sticky="e")
+        self.bridge_label.grid(row=0, column=2, sticky="e")
+        self.ytdlp_label = ctk.CTkLabel(header, text=self.ytdlp_text(), font=font(11), text_color=FAINT)
+        self.ytdlp_label.grid(row=1, column=2, sticky="e")
 
         # Adres kartı
         card = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=16, border_width=1, border_color=BORDER)
@@ -713,6 +734,9 @@ class VideoIndiriciApp(ctk.CTk):
         elif kind == "formats_error":
             self.fetch_btn.configure(state="normal", text="Kaliteleri getir")
             self.set_status(data, ERR)
+        elif kind == "ytdlp_ready":
+            self.ytdlp_label.configure(text=f"yt-dlp {data} indirildi · yeniden açınca devreye girer",
+                                       text_color=OK)
         elif kind == "status":
             self.set_status(*data)
         elif kind == "drive_state":

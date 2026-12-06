@@ -127,6 +127,15 @@ def referer_for(job: Job, url: str) -> str:
     return job.referer
 
 
+def js_runtime():
+    """YouTube imza çözümü için kurulu bir JavaScript çalıştırıcısı: (ad, yol) ya da None."""
+    for name in ("deno", "node", "bun"):
+        path = shutil.which(name)
+        if path:
+            return name, path
+    return None
+
+
 def _headers(job: Job, url: str = "") -> dict:
     headers = {"User-Agent": job.user_agent or DEFAULT_UA}
     referer = referer_for(job, url)
@@ -156,6 +165,9 @@ def build_ydl_opts(job: Job, folder: str, hook=None, url: str = ""):
     }
     if job.merge_format:
         opts["merge_output_format"] = job.merge_format
+    runtime = js_runtime()
+    if runtime:
+        opts["js_runtimes"] = {runtime[0]: {"path": runtime[1]}}
     if cookie_file:
         opts["cookiefile"] = cookie_file
     if hook:
@@ -349,7 +361,9 @@ def copy_drive_file(remote: str, file_id: str, folder: str) -> str:
 def ytdlp_command() -> list:
     if getattr(sys, "frozen", False):
         return [sys.executable, "--ytdlp-worker"]
-    return [sys.executable, "-m", "yt_dlp"]
+    # Geliştirme modunda da aynı giriş noktası: güncellenmiş yt-dlp paketi burada da kullanılır.
+    return [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gdrive_gui.py"),
+            "--ytdlp-worker"]
 
 
 _PCT = re.compile(r"\[download\]\s+([\d.]+)%")
@@ -501,6 +515,9 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
     ]
     if referer_for(job, url):
         args += ["--referer", referer_for(job, url)]
+    runtime = js_runtime()
+    if runtime:
+        args += ["--js-runtimes", f"{runtime[0]}:{runtime[1]}"]
     if cookie_file:
         args += ["--cookies", cookie_file]
     if merging:
