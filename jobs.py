@@ -40,7 +40,9 @@ class Job:
     format_spec: str = AUTO_FORMAT
     merge_format: str = ""
     resolved_url: str = ""
-    prefer_media: bool = False  # kullanıcı belirli bir yakalanan akışı seçti  # format listesi alınırken çalıştığı görülen adres
+    prefer_media: bool = False
+    file_name: str = ""  # kullanıcının verdiği ad (uzantısız)
+    poster: str = ""  # sayfadaki poster/og:image (yt-dlp kapak bulamazsa)  # kullanıcı belirli bir yakalanan akışı seçti  # format listesi alınırken çalıştığı görülen adres
 
     @property
     def display_url(self):
@@ -57,6 +59,8 @@ def job_from_payload(p: dict) -> Job:
         user_agent=str(p.get("userAgent") or "").strip(),
         title=str(p.get("title") or "").strip(),
         prefer_media=bool(p.get("preferMedia")),
+        file_name=clean_file_name(p.get("fileName")),
+        poster=str(p.get("poster") or "") if str(p.get("poster") or "").startswith(("http://", "https://")) else "",
         cookies=[c for c in cookies if isinstance(c, dict)],
     )
 
@@ -147,10 +151,7 @@ def _headers(job: Job, url: str = "") -> dict:
 def build_ydl_opts(job: Job, folder: str, hook=None, url: str = ""):
     """yt-dlp seçeneklerini ve iş bitince çağrılacak temizlik fonksiyonunu döndürür."""
     cookie_file = write_cookie_file(job.cookies)
-    template = "%(title).180B.%(ext)s"
-    if url and url == job.media_url and job.title:
-        # Doğrudan medya adresinin "başlığı" dosya adıdır (ör. index.m3u8); sekme başlığı daha anlamlı.
-        template = safe_name(job.title, "").replace("%", "%%") + ".%(ext)s"
+    template = "%(title).180B.%(ext)s"  # run_local kesin adı indirmeden önce belirler
     opts = {
         "format": job.format_spec or AUTO_FORMAT,
         "outtmpl": os.path.join(folder, template),
@@ -203,8 +204,62 @@ def probe(job: Job):
     raise JobError(_friendly(last_error))
 
 
+_VIDEO_EXTS = {"mp4", "mkv", "webm", "mov", "m4v", "ts", "avi", "flv", "mp3", "m4a"}
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+_PARTIAL_SUFFIXES = (".part", ".ytdl", ".temp", ".tmp")
+
+
+def clean_file_name(name) -> str:
+    """Kullanıcının ya da web sayfasının verdiği adı güvenli bir dosya adı köküne çevirir."""
+    if not name:
+        return ""
+    text = str(name).strip()
+    stem, dot, ext = text.rpartition(".")
+    if dot and ext.lower() in _VIDEO_EXTS:
+        text = stem
+    text = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text)
+    text = re.sub(r"^[_.\s]+", "", text)  # ../../ gibi önekler ve gizli dosya noktası
+    text = text.strip(" .")[:180].strip(" .")
+    if text.lower() in _RESERVED:
+        text += "_"
+    return text
+
+
+def unique_local_stem(folder: str, stem: str) -> str:
+    """Klasörde aynı kökte (uzantısı ne olursa olsun) bitmiş dosya varsa 'Ad (2)' önerir."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return stem
+    taken = set()
+    for name in names:
+        if name.lower().endswith(_PARTIAL_SUFFIXES) or ".part-Frag" in name:
+            continue
+        taken.add(name.rpartition(".")[0].lower() if "." in name else name.lower())
+    if stem.lower() not in taken:
+        return stem
+    for i in range(2, 10000):
+        candidate = f"{stem} ({i})"
+        if candidate.lower() not in taken:
+            return candidate
+    return f"{stem} ({os.getpid()})"
+
+
+def pick_stem(job: Job, url: str, info: dict) -> str:
+    """Dosya adı kökü: kullanıcının verdiği ad > (yakalanan akışsa) sekme başlığı > videonun başlığı."""
+    if job.file_name:
+        return job.file_name
+    if url == job.media_url and job.title:
+        # Doğrudan akışın "başlığı" çoğunlukla dosya adıdır (index.m3u8); sekme başlığı daha anlamlı.
+        return clean_file_name(job.title) or "video"
+    return clean_file_name(info.get("title")) or clean_file_name(job.title) or "video"
+
+
 def run_local(job: Job, folder: str, hook=None, cancel_event=None):
-    """Bilgisayara indirir. (info, dosya yolu) döndürür."""
+    """Bilgisayara indirir. (info, dosya yolu) döndürür.
+
+    Kesin dosya adı indirmeden önce belirlenir: aynı adda dosya varsa '(2)' eklenir. yt-dlp'nin
+    'zaten indirilmiş' diye sessizce atlaması (seri bölümlerinde kopukluk) böylece olmaz."""
     last_error = None
     for url in candidate_urls(job):
         if cancel_event is not None and cancel_event.is_set():
@@ -212,9 +267,12 @@ def run_local(job: Job, folder: str, hook=None, cancel_event=None):
         opts, cleanup = build_ydl_opts(job, folder, hook, url=url)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
-                info = first_entry(ydl.extract_info(url, download=True))
+                info = first_entry(ydl.extract_info(url, download=False))
                 if info is None:
                     raise JobError("Bu adreste video bulunamadı.")
+                stem = unique_local_stem(folder, pick_stem(job, url, info))
+                ydl.params["outtmpl"] = {"default": os.path.join(folder, stem.replace("%", "%%") + ".%(ext)s")}
+                info = ydl.process_ie_result(info, download=True) or info
                 path = info.get("filepath") or ydl.prepare_filename(info)
                 if info.get("requested_downloads"):
                     path = info["requested_downloads"][0].get("filepath") or path
@@ -246,6 +304,16 @@ def _friendly(error) -> str:
         return "Bu adreste indirilebilir video bulunamadı."
     if "sign in" in low or "login" in low:
         return "Bu video giriş gerektiriyor. Tarayıcıda oturum açıkken eklentiden gönderin."
+    if "getaddrinfo" in low or "unable to download webpage" in low or "timed out" in low \
+            or "connection" in low and ("refused" in low or "reset" in low):
+        return "Siteye ulaşılamadı. İnternet bağlantını ve adresi kontrol edip yeniden dene."
+    if "404" in low or "not found" in low:
+        return "Video bulunamadı (404). Bağlantının süresi dolmuş olabilir; sayfayı yenileyip yeniden gönder."
+    if "private" in low or "members-only" in low or "members only" in low:
+        return "Bu video gizli ya da yalnız üyelere açık."
+    if "geo" in low and "restrict" in low or "not available in your country" in low:
+        return "Bu video bulunduğun ülkede açık değil."
+    text = re.sub(r"^\[[^\]]+\]\s*[^:]{0,60}:\s*", "", text)  # "[generic] ders-5: " önekini at
     return text[:400]
 
 
@@ -367,6 +435,23 @@ def ytdlp_command() -> list:
 
 
 _PCT = re.compile(r"\[download\]\s+([\d.]+)%")
+_RATE = re.compile(r"at\s+~?\s*([\d.]+)\s*([KMG]?i?B)/s")
+_ETA = re.compile(r"ETA\s+(\d+:\d+(?::\d+)?)")
+_UNITS = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3}
+
+
+def parse_rate(line: str):
+    """yt-dlp ilerleme satırından (bayt/sn | None, kalan süre metni | None)."""
+    speed = eta = None
+    m = _RATE.search(line)
+    if m:
+        speed = float(m.group(1)) * _UNITS.get(m.group(2), 1)
+    m = _ETA.search(line)
+    if m:
+        eta = m.group(1).lstrip("0:") or "0:00"
+        if ":" not in eta:
+            eta = "0:" + eta.zfill(2)
+    return speed, eta
 _FF_TIME = re.compile(r"time=(\d+):(\d+):([\d.]+)")
 _FF_SIZE = re.compile(r"size=\s*(\d+)\s*([kKmMgG]i?B)")
 
@@ -502,8 +587,7 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
         ext = "ts"
     else:
         ext = info.get("ext") or "mp4"
-    use_tab_title = url == job.media_url and job.title
-    name = safe_name(job.title if use_tab_title or not info.get("title") else info["title"], ext)
+    name = safe_name(pick_stem(job, url, info), ext)
     temp_dest = f"{remote}:{folder}/.vi-{os.getpid()}-{threading.get_ident()}.part"
     duration = info.get("duration")
 
@@ -559,8 +643,9 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
                         continue
                     tail = (tail + [part])[-8:]
                     ratio, note = parse_progress(part, duration)
-                    if on_progress and (ratio is not None or note):
-                        on_progress(ratio, note)
+                    speed, eta = parse_rate(part)
+                    if on_progress and (ratio is not None or note or speed):
+                        on_progress(ratio, note, speed, eta)
             if done:
                 break
 

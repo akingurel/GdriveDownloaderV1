@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Video İndirici</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- Ambiyans: inen videonun kapağı pencereye yayılır -->
+  <div class="ambient" aria-hidden="true"><div class="amb-layer" id="amb-a"></div><div class="amb-layer" id="amb-b"></div></div>
+  <div class="veil" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="titlebar" id="titlebar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><path d="M12 6.5v8.2M8.3 11.4 12 15l3.7-3.6M7.5 18h9"/></svg>
+        <span>Video İndirici</span>
+      </div>
+      <div class="win-buttons">
+        <button type="button" class="win" id="btn-min" aria-label="Simge durumuna küçült"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+        <button type="button" class="win" id="btn-max" aria-label="Ekranı kapla"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2"/></svg></button>
+        <button type="button" class="win close" id="btn-close" aria-label="Kapat"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <section class="left">
+        <form class="composer glass" id="composer" autocomplete="off">
+          <div class="url-row">
+            <svg class="url-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>
+            <input id="url" type="text" spellcheck="false" placeholder="Bağlantıyı yapıştır ya da pencereye sürükle" aria-label="Video bağlantısı">
+            <button type="button" class="ghost-btn" id="btn-paste">Yapıştır</button>
+          </div>
+          <div class="detail-row" id="detail-row" hidden>
+            <label class="field name-field">
+              <span>Dosya adı</span>
+              <input id="name" type="text" spellcheck="false" maxlength="180" placeholder="Videonun kendi adı">
+            </label>
+            <label class="field quality-field">
+              <span>Kalite</span>
+              <select id="quality"><option>Otomatik, en iyi kalite</option></select>
+            </label>
+            <div class="field">
+              <span>Nereye</span>
+              <div class="seg" id="target" role="radiogroup" aria-label="Nereye kaydedilsin">
+                <button type="button" role="radio" data-value="local">Bilgisayar</button>
+                <button type="button" role="radio" data-value="drive">Drive</button>
+              </div>
+            </div>
+            <button type="submit" class="primary" id="btn-go">İndir</button>
+          </div>
+        </form>
+        <button type="button" class="clip-chip" id="clip-chip" hidden></button>
+
+        <div class="hero" id="hero">
+          <!-- boş durum -->
+          <div class="empty" id="empty">
+            <h1>Tarayıcıda bir videonun üstüne gel, <em class="accent-word">İndir</em>'e bas.</h1>
+            <p>Ya da bağlantıyı yukarıya yapıştır, pencereye sürükle. İnen video bu pencereyi kendi renklerine boyar.</p>
+          </div>
+
+          <!-- şu an inen ya da önizlenen video -->
+          <div class="now" id="now" hidden>
+            <div class="reel"><div class="frame" id="now-cover"><div class="no-cover" id="now-nocover"><svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="m10 9 5 3-5 3z"/></svg></div></div></div>
+            <div class="now-info">
+              <div class="kicker" id="now-kicker"></div>
+              <h2 id="now-title"></h2>
+              <div class="figures" id="now-figures">
+                <div><b id="fig-pct">%0</b><span>tamamlandı</span></div>
+                <div><b id="fig-speed">—</b><span>hız</span></div>
+                <div><b id="fig-eta">—</b><span>kaldı</span></div>
+              </div>
+              <div class="track"><div class="fill" id="now-fill"></div></div>
+              <div class="now-note" id="now-note"></div>
+            </div>
+          </div>
+
+          <div class="graph glass" id="graph" hidden>
+            <div class="graph-head"><span>İndirme hızı</span><span id="graph-peak"></span></div>
+            <svg id="graph-svg" viewBox="0 0 600 90" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="g-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" class="g-top"/><stop offset="1" class="g-bottom"/></linearGradient></defs>
+              <path id="graph-area" fill="url(#g-fill)" d=""/>
+              <path id="graph-line" class="g-line" d=""/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <aside class="rail glass">
+        <div class="rail-tabs seg" id="rail-tabs" role="tablist">
+          <button type="button" role="tab" data-tab="queue">Kuyruk <span class="count" id="queue-count"></span></button>
+          <button type="button" role="tab" data-tab="history">Geçmiş</button>
+        </div>
+        <div class="list" id="list" role="list"></div>
+      </aside>
+    </main>
+
+    <footer class="status">
+      <span class="stat" id="stat-bridge"></span>
+      <button type="button" class="stat link" id="stat-drive"></button>
+      <button type="button" class="stat link" id="stat-folder"></button>
+      <label class="stat toggle"><input type="checkbox" id="auto"><span class="knob" aria-hidden="true"></span>Eklentiden geleni hemen indir</label>
+      <span class="stat right" id="stat-ytdlp"></span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="drop" id="drop" hidden><div>Bağlantıyı bırak</div></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

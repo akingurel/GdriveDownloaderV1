@@ -17,7 +17,7 @@ from pathlib import Path
 
 APP_ID = "videoindirici"
 VERSION = "2.0.0"
-DEFAULT_PORT = 47613
+DEFAULT_PORT = int(os.environ.get("VI_PORT") or 47613)  # VI_PORT yalnız geliştirme/test içindir
 MAX_BODY = 2 * 1024 * 1024
 EXTENSION_ORIGINS = ("chrome-extension://", "moz-extension://")
 

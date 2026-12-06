@@ -9,10 +9,11 @@ Tarayıcıda oynayan videoyu tek tıkla bilgisayarına ya da diske hiç yazmadan
 ## Özellikler
 
 - **Her sitede yakalama**: HLS (`.m3u8`), DASH (`.mpd`) ve doğrudan video dosyaları içerik türüne göre yakalanır; segment parçaları ve küçük önizlemeler elenir. Gömülü (iframe) oynatıcılar da dahil.
-- **Video üstü düğme**: Fareyle videonun üstüne gelince sağ üst köşede beliren **İndir** düğmesi.
+- **Video üstü düğme ve ad**: Fareyle videonun üstüne gelince **İndir** düğmesi belirir. Basınca dosya adını yazabileceğin küçük bir pencere açılır (Enter indirir, Shift ile tıklamak sormadan gönderir). Kurs ve dizi oynatıcılarında sayfa başlığı değişmiyorsa son verdiğin adın numarası bir artırılarak önerilir ("Bölüm 09" sonra "Bölüm 10"). Sayfa adresi değişmeden bölüm değişse bile o an oynayan bölümün akışı gönderilir.
 - **Tarayıcı bağlamı**: Referer, tarayıcı kimliği ve ilgili çerezler uygulamaya gider; korumalı CDN'ler 403 vermez. Çerezler diske yalnız iş süresince geçici dosya olarak yazılır, geçmişe kaydedilmez.
 - **Akıllı adres seçimi**: YouTube, X, Instagram, Vimeo gibi `yt-dlp`'nin tanıdığı sitelerde sayfa adresiyle (en iyi kalite, tam format listesi), tanımadığı sitelerde yakalanan akışla indirir; biri başarısız olursa diğerine geçer.
-- **Kuyruk**: Tek pencere; eklentiden gelen işler aynı pencereye düşer, indirmeler sırayla yürür, arayüz kilitlenmez.
+- **Kuyruk**: Tek pencere; eklentiden gelen işler aynı pencereye düşer, indirmeler sırayla yürür. Aynı adda dosya varsa yenisi "(2)" ekiyle kaydedilir, hiçbir video sessizce atlanmaz.
+- **Ambiyans arayüzü**: Pencere, inen videonun kapağına ve renklerine bürünür; film şeridi kapaklar, canlı hız grafiği, pencereye sürükle-bırak ve panodaki bağlantıyı önerme.
 - **Doğrudan Google Drive'a**: `yt-dlp → rclone` akışıyla video diske yazılmadan Drive'a yüklenir. Kaynak zaten bir Drive bağlantısıysa dosya Drive içinde kopyalanır, hiç veri inmez.
 
 ## Kurulum
@@ -20,13 +21,13 @@ Tarayıcıda oynayan videoyu tek tıkla bilgisayarına ya da diske hiç yazmadan
 ### 1. Uygulama
 
 ```powershell
-pip install customtkinter yt-dlp pyinstaller
+pip install pywebview pillow yt-dlp pyinstaller
 powershell -ExecutionPolicy Bypass -File install.ps1 -Build
 ```
 
 Bu komut uygulamayı paketler ve sabit bir yere kurar: `%LOCALAPPDATA%\Programs\VideoIndirici\VideoIndirici.exe`. Başlat menüsüne ve masaüstüne **Video İndirici** kısayolu ekler, eklentinin uygulamayı açabilmesi için `videoindirici://` protokolünü kaydeder. Kod değiştiğinde aynı komutu yeniden çalıştırmak yeterli: kısayollar ve eklenti olduğu gibi çalışmaya devam eder. (Uygulama açıksa betik kapatmanızı ister. `install.bat` da aynı işi yapar ama paketlemez.)
 
-Geliştirirken doğrudan çalıştırmak için: `python gdrive_gui.py`
+Geliştirirken doğrudan çalıştırmak için: `python gdrive_gui.py`. Arayüz `ui/` klasöründeki HTML/CSS/JS'tir ve Windows'un WebView2 bileşeniyle çizilir (Windows 10/11'de kurulu gelir).
 
 Yüksek çözünürlüklerde görüntü ve sesi birleştirmek ve HLS/DASH akışları için **FFmpeg** gerekir (`winget install Gyan.FFmpeg`). YouTube için kurulu bir JavaScript çalıştırıcısı (Node, Deno ya da Bun) varsa otomatik kullanılır; yoksa bazı formatlar eksik kalabilir.
 

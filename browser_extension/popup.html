@@ -6,30 +6,45 @@
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
-    <header>
-      <div class="brand">
-        <img src="icons/32.png" alt="" width="28" height="28">
-        <div>
-          <h1>Video İndirici</h1>
-          <p id="host" class="host"></p>
+    <div class="ambient" id="ambient" aria-hidden="true"></div>
+    <div class="veil" aria-hidden="true"></div>
+
+    <main>
+      <header>
+        <div class="brand">
+          <img src="icons/32.png" alt="" width="22" height="22">
+          <span>Video İndirici</span>
         </div>
-      </div>
-      <span id="app-status" class="pill">Kontrol ediliyor…</span>
-    </header>
+        <span id="app-status" class="pill">Kontrol ediliyor</span>
+      </header>
 
-    <button id="send-page" class="primary" disabled>
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>
-      <span>Bu sayfadaki videoyu indir</span>
-    </button>
-    <p id="feedback" class="feedback"></p>
+      <section class="page">
+        <div class="reel"><div class="frame" id="poster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="m10 9 5 3-5 3z"/></svg></div></div>
+        <div class="page-text">
+          <div class="host" id="host"></div>
+          <div class="title" id="page-title"></div>
+        </div>
+      </section>
 
-    <section>
-      <div class="section-head">
-        <h2>Yakalanan medya</h2>
-        <span id="count" class="count"></span>
-      </div>
-      <div id="media-list" class="list"></div>
-    </section>
+      <form class="send glass" id="send-form" autocomplete="off">
+        <label for="name">Dosya adı</label>
+        <input id="name" type="text" spellcheck="false" maxlength="180">
+        <div class="hint" id="hint"></div>
+        <button type="submit" class="primary" id="send-page" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>
+          <span>Bu videoyu indir</span>
+        </button>
+        <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+      </form>
+
+      <section class="streams">
+        <div class="section-head">
+          <h2>Yakalanan akışlar</h2>
+          <span id="count" class="count"></span>
+        </div>
+        <div id="media-list" class="list"></div>
+      </section>
+    </main>
 
     <script src="popup.js"></script>
   </body>

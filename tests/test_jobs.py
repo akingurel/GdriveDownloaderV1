@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -51,6 +52,62 @@ class PickTests(unittest.TestCase):
         self.assertEqual(tried, [job.page_url, job.media_url])
 
 
+class NamingTests(unittest.TestCase):
+    def test_clean_file_name(self):
+        self.assertEqual(jobs.clean_file_name("  Ders 3: Giriş / Temeller  "), "Ders 3_ Giriş _ Temeller")
+        self.assertEqual(jobs.clean_file_name("..\\..\\gizli"), "gizli")
+        self.assertEqual(jobs.clean_file_name("CON"), "CON_")
+        self.assertEqual(jobs.clean_file_name("nul.txt"), "nul.txt")
+        self.assertEqual(jobs.clean_file_name("Bölüm 10.mp4"), "Bölüm 10")
+        self.assertEqual(jobs.clean_file_name("..."), "")
+        self.assertEqual(jobs.clean_file_name(None), "")
+
+    def test_unique_local_stem_skips_existing_but_not_partials(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "Ders.mp4"), "w").close()
+            open(os.path.join(d, "Ders (2).mkv"), "w").close()
+            open(os.path.join(d, "Yarım.mp4.part"), "w").close()
+            self.assertEqual(jobs.unique_local_stem(d, "Ders"), "Ders (3)")
+            self.assertEqual(jobs.unique_local_stem(d, "Yarım"), "Yarım")
+            self.assertEqual(jobs.unique_local_stem(d, "Yeni"), "Yeni")
+
+    def test_payload_file_name_is_cleaned(self):
+        job = jobs.job_from_payload({"pageUrl": "https://a.test", "fileName": "a/b?.mp4"})
+        self.assertEqual(job.file_name, "a_b_")
+
+    def test_same_name_twice_downloads_twice(self):
+        """Aynı adla ikinci indirme atlanmamalı: '(2)' adıyla yeniden indirilmeli."""
+        downloads = []
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.params = dict(opts)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def extract_info(self, url, download):
+                return {"title": "Ders", "ext": "mp4"}
+
+            def process_ie_result(self, info, download):
+                path = self.params["outtmpl"]["default"].replace("%(ext)s", "mp4").replace("%%", "%")
+                open(path, "w").close()
+                downloads.append(path)
+                return dict(info, filepath=path)
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(jobs.yt_dlp, "YoutubeDL", FakeYDL):
+            job = lambda: jobs.Job(page_url="https://kurs.test/izle", media_url="https://cdn.test/a.m3u8",
+                                   title="Ders", file_name="Bölüm 1")
+            _, first = jobs.run_local(job(), d)
+            _, second = jobs.run_local(job(), d)
+        self.assertEqual(os.path.basename(first), "Bölüm 1.mp4")
+        self.assertEqual(os.path.basename(second), "Bölüm 1 (2).mp4")
+        self.assertEqual(len(downloads), 2)
+
+
 class CookieAndOptsTests(unittest.TestCase):
     def test_cookie_file_format(self):
         path = jobs.write_cookie_file([
@@ -80,16 +137,12 @@ class CookieAndOptsTests(unittest.TestCase):
         self.assertFalse(os.path.exists(opts["cookiefile"]))
 
 
-    def test_media_url_named_after_tab_title(self):
-        job = jobs.Job(page_url="https://a.test/izle", media_url="https://cdn.a.test/index.m3u8",
-                       title="Güzel: Film 100%")
-        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp", url=job.media_url)
-        cleanup()
-        self.assertTrue(opts["outtmpl"].endswith("Güzel_ Film 100%%.%(ext)s"))
-        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp", url=job.page_url)
-        cleanup()
-        self.assertTrue(opts["outtmpl"].endswith("%(title).180B.%(ext)s"))
-
+    def test_stem_prefers_file_name_then_tab_title_for_media(self):
+        job = jobs.Job(page_url="https://a.test/izle", media_url="https://cdn.a.test/index.m3u8", title="Sekme")
+        self.assertEqual(jobs.pick_stem(job, job.media_url, {"title": "index"}), "Sekme")
+        self.assertEqual(jobs.pick_stem(job, job.page_url, {"title": "Sayfa"}), "Sayfa")
+        job.file_name = "Benim adım"
+        self.assertEqual(jobs.pick_stem(job, job.media_url, {"title": "index"}), "Benim adım")
 
     def test_media_referer_used_only_for_media_url(self):
         job = jobs.Job(page_url="https://site.test/izle", media_url="https://cdn.test/a.m3u8",

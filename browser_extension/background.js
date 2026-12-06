@@ -30,10 +30,10 @@ function addItem(tabId, item) {
     const norm = normalize(item.url);
     const existing = items.find((x) => normalize(x.url) === norm);
     if (existing) {
-      if ((item.size || 0) > (existing.size || 0)) {
-        existing.size = item.size;
-        await setItems(tabId, items);
-      }
+      // Aynı akış yeniden istendi (ör. önceki bölüme dönüldü): son görülme zamanını tazele.
+      existing.seen = item.at;
+      existing.size = Math.max(existing.size || 0, item.size || 0);
+      await setItems(tabId, items);
       return;
     }
     item.order = items.length;
@@ -108,7 +108,9 @@ chrome.webRequest.onSendHeaders.addListener(
   ["requestHeaders", "extraHeaders"]
 );
 
-chrome.webRequest.onHeadersReceived.addListener(
+// onResponseStarted ilk baytta tetiklenir: oynatıcının yarıda kestiği tekil dosyalar ve önbellekten
+// gelen yanıtlar da görülür (onCompleted kesilen isteklerde, onHeadersReceived önbellekte tetiklenmez).
+chrome.webRequest.onResponseStarted.addListener(
   (details) => {
     const referer = refererByRequest.get(details.requestId)
       || (details.initiator && details.initiator !== "null" ? `${details.initiator}/` : "");
@@ -157,7 +159,8 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([key(tabId), `loc:${tabId}`]));
+chrome.tabs.onRemoved.addListener((tabId) =>
+  chrome.storage.session.remove([key(tabId), `loc:${tabId}`, `reset:${tabId}`]));
 
 // --- Uygulamaya gönderme ---------------------------------------------------
 async function collectCookies(urls) {
@@ -202,8 +205,11 @@ async function launchApp() {
   return tab.id;
 }
 
-async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, preferMedia }) {
+async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, preferMedia, fileName, poster, startNow }) {
   const payload = {
+    startNow: Boolean(startNow),
+    poster: poster || "",
+    fileName: fileName || "",
     preferMedia: Boolean(preferMedia),
     pageUrl: pageUrl || "",
     mediaUrl: mediaUrl || "",
@@ -239,10 +245,31 @@ async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, pref
   return { ok: false, error: "Uygulama açılamadı. Video İndirici'yi başlatıp tekrar deneyin." };
 }
 
-async function bestCandidate(tabId, frameId) {
+// Sayfa adresi değişmeden video değiştiğinde (dizi bölümü, oynatma listesi) eski akış seçilmesin:
+// çerçevedeki <video> yeni kaynak yüklemeye başladığında o andan sonra yakalananlar öne alınır.
+const RESET_GRACE_MS = 3000; // bazı oynatıcılar listeyi video olayından hemen önce ister
+
+async function getResets(tabId) {
+  const k = `reset:${tabId}`;
+  return (await chrome.storage.session.get(k))[k] || {};
+}
+
+const lastSeen = (x) => Math.max(x.at || 0, x.seen || 0);
+
+// resetAt: tıklanan <video> öğesinin en son kaynak yüklemeye başladığı an (yoksa 0).
+async function bestCandidate(tabId, frameId, resetAt = 0) {
   const items = await getItems(tabId);
   if (!items.length) return null;
   const sameFrame = items.filter((x) => x.frameId === frameId);
+  if (resetAt) {
+    const fresh = (x) => lastSeen(x) >= resetAt - RESET_GRACE_MS;
+    // Bu videonun yüklemesinden sonra görülenler: ilk görülen ana liste en iyi adaydır (rank sırası).
+    const pool = sameFrame.filter(fresh).length ? sameFrame.filter(fresh) : items.filter(fresh);
+    if (pool.length) return pool[0];
+    // Tazesi yoksa (liste henüz gelmedi, önbellek vb.) en son görülen akışa düş.
+    const recent = (sameFrame.length ? sameFrame : items).slice().sort((a, b) => lastSeen(b) - lastSeen(a));
+    return recent[0];
+  }
   return sameFrame[0] || items[0];
 }
 
@@ -261,12 +288,50 @@ function isDirectMedia(url) {
 }
 
 // Sayfadaki düğmeden gelen istek: hangi adreslerin gönderileceğine burada karar verilir.
+// --- Dosya adı önerisi ----------------------------------------------------------
+// Sonundaki sayıyı bir artırır, baştaki sıfırları korur: "Bölüm 09" -> "Bölüm 10", "S01E05" -> "S01E06".
+function nextName(name) {
+  const m = String(name || "").match(/^(.*?)(\d+)(\D*)$/);
+  if (!m) return "";
+  const next = String(Number(m[2]) + 1).padStart(m[2].length, "0");
+  return `${m[1]}${next}${m[3]}`;
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+// Aynı sitede sayfa başlığı değişmiyorsa (kurs/dizi oynatıcıları) son verilen adın numarası artırılır;
+// başlık değiştiyse yeni başlık önerilir.
+async function suggestName(tab) {
+  const title = (tab.title || "").trim();
+  const k = `name:${hostOf(tab.url)}`;
+  const last = (await chrome.storage.local.get(k))[k];
+  if (last && last.pageTitle === title && last.name) {
+    return { name: nextName(last.name) || last.name, series: Boolean(nextName(last.name)) };
+  }
+  return { name: title, series: false };
+}
+
+async function rememberName(tab, name) {
+  if (!name) return;
+  await chrome.storage.local.set({ [`name:${hostOf(tab.url)}`]: { pageTitle: (tab.title || "").trim(), name } });
+}
+
 async function sendFromPage(sender, msg) {
   const tab = sender.tab;
   const inFrame = sender.frameId !== 0;
-  const candidate = await bestCandidate(tab.id, sender.frameId);
+  const candidate = await bestCandidate(tab.id, sender.frameId, Number(msg.resetAt) || 0);
   const direct = isDirectMedia(msg.videoSrc);
+  const fileName = String(msg.fileName || "").trim().slice(0, 200);
+  if (fileName || msg.suggested) await rememberName(tab, fileName || msg.suggested);
   return sendToApp({
+    fileName,
+    startNow: Boolean(msg.startNow),
     // iframe içindeki oynatıcı (ör. gömülü YouTube/Vimeo) kendi sayfasıyla daha iyi indirilir;
     // gömülü oynatıcılar da genelde üst sayfayı Referer olarak bekler.
     pageUrl: inFrame ? msg.frameUrl : tab.url,
@@ -274,6 +339,7 @@ async function sendFromPage(sender, msg) {
     mediaUrl: direct ? msg.videoSrc : (candidate ? candidate.url : ""),
     mediaReferer: direct ? msg.frameUrl : (candidate ? candidate.referer : ""),
     title: tab.title || msg.title,
+    poster: /^https?:/.test(msg.poster || "") ? msg.poster : "",
   });
 }
 
@@ -283,7 +349,12 @@ async function sendFromPopup(msg) {
   const items = await getItems(tab.id);
   const item = msg.url ? items.find((x) => x.url === msg.url) : await bestCandidate(tab.id, 0);
   const frameUrl = item ? await frameUrlOf(tab.id, item.frameId) : "";
+  const fileName = String(msg.fileName || "").trim().slice(0, 200);
+  if (fileName || msg.suggested) await rememberName(tab, fileName || msg.suggested);
   return sendToApp({
+    fileName,
+    startNow: Boolean(msg.startNow),
+    poster: /^https?:/.test(msg.poster || "") ? msg.poster : "",
     pageUrl: (msg.url && frameUrl) || tab.url,
     referer: tab.url,
     mediaUrl: item ? item.url : "",
@@ -298,6 +369,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendFromPage(sender, msg).then(sendResponse);
     return true;
   }
+  if (msg.type === "SUGGEST_NAME" && sender.tab) {
+    suggestName(sender.tab).then(sendResponse);
+    return true;
+  }
+  if (msg.type === "SUGGEST_FOR_TAB") {
+    chrome.tabs.get(msg.tabId).then(suggestName).then(sendResponse).catch(() => sendResponse(null));
+    return true;
+  }
   if (msg.type === "SEND_FROM_POPUP") {
     sendFromPopup(msg).then(sendResponse);
     return true;
@@ -308,6 +387,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "APP_STATUS") {
     appRunning().then((running) => sendResponse({ running }));
+    return true;
+  }
+  if (msg.type === "VIDEO_RESET" && sender.tab) {
+    const k = `reset:${sender.tab.id}`;
+    writeChain = writeChain.then(async () => {
+      const resets = (await chrome.storage.session.get(k))[k] || {};
+      resets[sender.frameId] = Date.now();
+      await chrome.storage.session.set({ [k]: resets });
+    }).catch(() => {});
+    sendResponse({ ok: true });
     return true;
   }
   if (msg.type === "PAGE_MEDIA" && sender.tab) {

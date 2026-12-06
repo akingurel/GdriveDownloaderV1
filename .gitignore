@@ -23,3 +23,6 @@ history.json
 *.avi
 *.f98
 *.fba
+
+# Paketleme tanımı derleme için gerekli
+!GDriveIndirici.spec

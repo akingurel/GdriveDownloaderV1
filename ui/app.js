@@ -1,0 +1,444 @@
+// Video İndirici arayüzü. Bütün durum Python'da; burası yalnız gösterir ve kullanıcının
+// eylemlerini iletir. Web'den gelen metinler (başlık, adres, hata) yalnız textContent ile yazılır.
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const DEFAULT_ACCENT = "#F28C38";
+const SAMPLES = 120;
+
+const state = {
+  snap: null,
+  items: new Map(),
+  history: [],
+  samples: new Map(),     // id -> son hız örnekleri
+  tab: "queue",
+  target: "local",
+  ctx: null,              // giriş alanındaki adresin bağlamı
+  ctxUrl: "",
+  preview: null,
+  lastClip: "",
+  ambientCover: null,
+  ambLayer: "a",
+  renderQueued: false,
+};
+
+let api = null;
+
+// ---- Biçimlendirme ---------------------------------------------------------
+const nf1 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+function speedText(bps) {
+  if (!bps) return "—";
+  const mb = bps / 1048576;
+  return mb >= 1 ? `${nf1.format(mb)} MB/sn` : `${Math.round(bps / 1024)} KB/sn`;
+}
+function durationText(sec) {
+  if (!sec) return "";
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+function targetText(t) { return t === "drive" ? "Drive'a" : "bilgisayara"; }
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function safeCover(uri) { return typeof uri === "string" && uri.startsWith("data:image/") ? uri : null; }
+function safeColor(c) { return /^#[0-9A-Fa-f]{6}$/.test(c || "") ? c : DEFAULT_ACCENT; }
+
+// ---- Ambiyans ----------------------------------------------------------------
+function setAmbient(cover, accent) {
+  document.documentElement.style.setProperty("--accent", safeColor(accent));
+  const uri = safeCover(cover);
+  if (uri === state.ambientCover) return;
+  state.ambientCover = uri;
+  const next = state.ambLayer === "a" ? "b" : "a";
+  const on = $(`amb-${next}`), off = $(`amb-${state.ambLayer}`);
+  if (uri) on.style.backgroundImage = `url("${uri}")`;
+  on.classList.toggle("on", Boolean(uri));
+  off.classList.remove("on");
+  state.ambLayer = next;
+}
+
+// ---- Çizim -------------------------------------------------------------------
+function scheduleRender() {
+  if (state.renderQueued) return;
+  state.renderQueued = true;
+  requestAnimationFrame(() => { state.renderQueued = false; render(); });
+}
+
+function activeItem() {
+  let latestDone = null;
+  for (const item of state.items.values()) {
+    if (item.status === "active") return item;
+    if (item.status === "done" || item.status === "failed") latestDone = item;
+  }
+  return latestDone;
+}
+
+function render() {
+  renderHero();
+  renderList();
+}
+
+function setFrame(frame, nocover, cover) {
+  const uri = safeCover(cover);
+  frame.style.backgroundImage = uri ? `url("${uri}")` : "none";
+  nocover.hidden = Boolean(uri);
+}
+
+function renderHero() {
+  const item = activeItem();
+  const preview = !item || item.status !== "active" ? state.preview : null;
+  const show = item || preview;
+  $("empty").hidden = Boolean(show);
+  $("now").hidden = !show;
+  $("graph").hidden = !(item && item.status === "active");
+
+  if (preview && (!item || item.status !== "active") && state.ctxUrl) {
+    setAmbient(preview.cover, preview.accent);
+    setFrame($("now-cover"), $("now-nocover"), preview.cover);
+    $("now-kicker").textContent = [preview.source, preview.height ? `${preview.height}p` : "", durationText(preview.duration)]
+      .filter(Boolean).join(", ");
+    $("now-title").textContent = $("name").value.trim() || preview.title || "";
+    $("now-figures").hidden = true;
+    $("now-fill").parentElement.hidden = true;
+    const note = $("now-note");
+    note.className = "now-note";
+    note.textContent = "Hazır. Adını ve kalitesini seçip İndir'e bas.";
+    return;
+  }
+  if (!item) {
+    setAmbient(null, DEFAULT_ACCENT);
+    return;
+  }
+  setAmbient(item.cover, item.accent);
+  setFrame($("now-cover"), $("now-nocover"), item.cover);
+  $("now-kicker").textContent = [item.source, targetText(item.target), durationText(item.duration)].filter(Boolean).join(", ");
+  $("now-title").textContent = item.title || "";
+  $("now-figures").hidden = item.status !== "active";
+  const track = $("now-fill").parentElement;
+  track.hidden = item.status !== "active" && item.status !== "done";
+  const ratio = Math.max(0, Math.min(1, item.ratio || 0));
+  const indeterminate = item.status === "active" && !ratio;
+  track.classList.toggle("waiting", indeterminate);
+  $("now-fill").style.width = `${Math.round((item.status === "done" ? 1 : ratio) * 100)}%`;
+  $("fig-pct").textContent = indeterminate ? "—" : `%${Math.round(ratio * 100)}`;
+  $("fig-speed").textContent = speedText(item.speed);
+  $("fig-eta").textContent = item.eta || "—";
+  const note = $("now-note");
+  note.className = `now-note${item.status === "failed" ? " err" : ""}`;
+  note.textContent = item.status === "done" ? `${item.note}${item.size ? `, ${item.size}` : ""}` : (item.note || "");
+  if (item.status === "active") drawGraph(item.id);
+}
+
+function drawGraph(id) {
+  const data = state.samples.get(id) || [];
+  if (data.length < 2) {
+    $("graph-line").setAttribute("d", "");
+    $("graph-area").setAttribute("d", "");
+    $("graph-peak").textContent = "";
+    return;
+  }
+  const peak = Math.max(...data, 1);
+  const step = 600 / (SAMPLES - 1);
+  const offset = (SAMPLES - data.length) * step;
+  const pts = data.map((v, i) => [offset + i * step, 86 - (v / peak) * 76]);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+  $("graph-line").setAttribute("d", line);
+  $("graph-area").setAttribute("d", `${line} L600 90 L${pts[0][0].toFixed(1)} 90 Z`);
+  $("graph-peak").textContent = `en yüksek ${speedText(peak)}`;
+}
+
+function miniReel(cover) {
+  const reel = el("div", "mini-reel");
+  const frame = el("div", "frame");
+  const nocover = el("div", "no-cover");
+  nocover.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="m10 9 5 3-5 3z"/></svg>';
+  frame.append(nocover);
+  setFrame(frame, nocover, cover);
+  reel.append(frame);
+  return reel;
+}
+
+function actionButton(text, onClick) {
+  const b = el("button", null, text);
+  b.type = "button";
+  b.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
+  return b;
+}
+
+function renderList() {
+  const list = $("list");
+  const items = [...state.items.values()].sort((a, b) => a.created - b.created);
+  const pending = items.filter((x) => x.status === "queued" || x.status === "active").length;
+  $("queue-count").textContent = pending ? String(pending) : "";
+  for (const b of $("rail-tabs").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
+  list.replaceChildren();
+
+  if (state.tab === "queue") {
+    if (!items.length) {
+      list.append(el("div", "list-empty", "Kuyruk boş. Gönderdiğin videolar burada sıraya girer."));
+      return;
+    }
+    for (const item of items) {
+      const row = el("div", `row${item.status === "active" ? " active" : ""}`);
+      row.setAttribute("role", "listitem");
+      row.style.setProperty("--row-accent", safeColor(item.accent));
+      const text = el("div", "row-text");
+      text.append(el("div", "row-title", item.title || ""));
+      const sub = {
+        queued: [`Sırada, ${targetText(item.target)}`, ""],
+        active: [item.eta ? `${speedText(item.speed)}, ${item.eta} kaldı` : (item.note || "İniyor"), ""],
+        done: [`${item.note}${item.size ? `, ${item.size}` : ""}`, "ok"],
+        failed: [item.note || "Hata", "err"],
+        cancelled: ["İptal edildi", ""],
+      }[item.status] || ["", ""];
+      text.append(el("div", `row-sub ${sub[1]}`, sub[0]));
+      if (item.status === "active") {
+        const bar = el("div", "row-bar"); const fill = el("div");
+        fill.style.width = `${Math.round((item.ratio || 0) * 100)}%`;
+        bar.append(fill); text.append(bar);
+      }
+      const actions = el("div", "row-actions");
+      if (item.status === "queued" || item.status === "active") actions.append(actionButton("İptal", () => api.cancel(item.id)));
+      if (item.status === "done" && item.target === "local") actions.append(actionButton("Göster", () => api.reveal(item.id)));
+      if (["done", "failed", "cancelled"].includes(item.status)) actions.append(actionButton("Kaldır", () => api.dismiss(item.id)));
+      row.append(miniReel(item.cover), text, actions);
+      if (item.status === "failed") row.title = item.note || "";
+      list.append(row);
+    }
+    return;
+  }
+
+  if (!state.history.length) {
+    list.append(el("div", "list-empty", "Henüz indirme yok."));
+    return;
+  }
+  for (const record of state.history) {
+    const row = el("div", "row");
+    row.setAttribute("role", "listitem");
+    const text = el("div", "row-text");
+    text.append(el("div", "row-title", record.title || "Video"));
+    const where = record.target === "drive" ? "Drive" : "Bilgisayar";
+    text.append(el("div", "row-sub", [record.date, record.source, where, record.size].filter(Boolean).join(", ")));
+    const actions = el("div", "row-actions");
+    if (record.target !== "drive") actions.append(actionButton("Göster", () => api.reveal(record.id)));
+    row.append(miniReel(record.cover), text, actions);
+    list.append(row);
+  }
+}
+
+// ---- Durum çubuğu ------------------------------------------------------------
+function renderStatus() {
+  const s = state.snap;
+  const bridge = $("stat-bridge");
+  bridge.replaceChildren(el("span", `dot${s.bridge ? "" : " warn"}`), document.createTextNode(s.bridge ? "Eklenti bağlı" : "Eklenti bağlantısı kapalı"));
+  const drive = $("stat-drive");
+  const ds = s.drive.state;
+  const driveText = {
+    ready: `Drive: ${s.drive.where}`, missing: "Drive için rclone kurulu değil", noremote: "Drive'a bağlan",
+    connecting: "Tarayıcıda Google girişi açıldı", unknown: "Drive kontrol ediliyor",
+  }[ds] || "Drive";
+  drive.replaceChildren(el("span", `dot${ds === "ready" ? "" : ds === "unknown" || ds === "connecting" ? " off" : " warn"}`), document.createTextNode(driveText));
+  $("stat-folder").textContent = `Klasör: ${s.folder}`;
+  $("stat-folder").title = "Değiştirmek için tıkla";
+  $("auto").checked = Boolean(s.autoStart);
+  $("stat-ytdlp").textContent = `yt-dlp ${s.ytdlp.version}${s.ytdlp.updated ? ", güncel" : ""}`;
+}
+
+function setTarget(value) {
+  state.target = value === "drive" ? "drive" : "local";
+  for (const b of $("target").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === state.target));
+}
+
+// ---- Bildirim ------------------------------------------------------------------
+let toastTimer = null;
+function toast(text, isError = false) {
+  const t = $("toast");
+  t.textContent = text;
+  t.className = `toast${isError ? " err" : ""}`;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, isError ? 7000 : 3200);
+}
+
+// ---- Giriş alanı ---------------------------------------------------------------
+let previewTimer = null;
+function setUrl(url, { ctx = null, fileName = "" } = {}) {
+  $("url").value = url;
+  $("name").value = fileName || "";
+  onUrlChanged(ctx);
+}
+
+function onUrlChanged(ctx = null) {
+  const url = $("url").value.trim();
+  const valid = /^https?:\/\/\S+$/i.test(url);
+  $("detail-row").hidden = !valid;
+  if (url === state.ctxUrl && !ctx) return;
+  state.preview = null;
+  state.ctxUrl = valid ? url : "";
+  state.ctx = ctx;
+  resetQuality();
+  scheduleRender();
+  clearTimeout(previewTimer);
+  if (!valid) return;
+  if (ctx) return; // gelen işin önizlemesini Python zaten başlattı
+  previewTimer = setTimeout(async () => {
+    const id = await api.preview(url, null);
+    if ($("url").value.trim() === url) state.ctx = id;
+  }, 450);
+}
+
+function resetQuality(labels = ["Otomatik, en iyi kalite"]) {
+  const select = $("quality");
+  select.replaceChildren(...labels.map((label, i) => { const o = el("option", null, label); o.value = String(i); return o; }));
+}
+
+async function submit(event) {
+  event?.preventDefault();
+  const url = $("url").value.trim();
+  if (!/^https?:\/\//i.test(url)) { toast("Önce bir video bağlantısı gir.", true); return; }
+  const data = { url, ctx: state.ctx, target: state.target, format: Number($("quality").value) || 0 };
+  const name = $("name").value.trim();
+  if (name) data.fileName = name;
+  $("btn-go").disabled = true;
+  const result = await api.enqueue(data);
+  $("btn-go").disabled = false;
+  if (!result || !result.ok) { toast(result?.message || "Kuyruğa eklenemedi.", true); return; }
+  setUrl("");
+  state.tab = "queue";
+  scheduleRender();
+  toast("Kuyruğa eklendi.");
+}
+
+async function checkClipboard() {
+  const text = await api.clipboard();
+  const chip = $("clip-chip");
+  if (!text || text === state.lastClip || text === $("url").value.trim()) { chip.hidden = !chip.dataset.url || chip.dataset.url === $("url").value.trim(); return; }
+  state.lastClip = text;
+  chip.dataset.url = text;
+  let host = text;
+  try { host = new URL(text).hostname.replace(/^www\./, ""); } catch { /* olduğu gibi */ }
+  chip.textContent = `Panodaki bağlantıyı ekle: ${host}`;
+  chip.hidden = false;
+}
+
+// ---- Olaylar ---------------------------------------------------------------------
+function handle(ev) {
+  const d = ev.data;
+  switch (ev.kind) {
+    case "item": {
+      const prev = state.items.get(d.id);
+      state.items.set(d.id, d);
+      if (d.status === "active") {
+        const arr = state.samples.get(d.id) || [];
+        if (!prev || prev.speed !== d.speed || prev.ratio !== d.ratio) {
+          arr.push(d.speed || 0);
+          if (arr.length > SAMPLES) arr.shift();
+          state.samples.set(d.id, arr);
+        }
+      }
+      break;
+    }
+    case "removed": state.items.delete(d.id); state.samples.delete(d.id); break;
+    case "history": state.history.unshift(d); break;
+    case "incoming": setUrl(d.url, { ctx: d.ctx, fileName: d.fileName }); toast(`Tarayıcıdan geldi: ${d.source}`); break;
+    case "preview":
+      if (d.ctx === state.ctx) {
+        state.preview = d;
+        resetQuality(d.formats);
+        $("name").placeholder = d.title || "Videonun kendi adı";
+      }
+      break;
+    case "preview_error": if (d.ctx === state.ctx) toast(d.message, true); break;
+    case "drive":
+      state.snap.drive.state = d.state;
+      renderStatus();
+      if (d.message) toast(d.message, true);
+      break;
+    case "ytdlp": toast(`yt-dlp ${d.downloaded} indirildi, uygulamayı yeniden açınca devreye girer.`); break;
+    case "focus": window.focus(); break;
+  }
+}
+
+async function poll() {
+  try {
+    const events = await api.poll();
+    if (events && events.length) {
+      for (const ev of events) handle(ev);
+      scheduleRender();
+    }
+  } catch { /* pencere kapanıyor */ }
+}
+
+// ---- Kurulum -----------------------------------------------------------------------
+function wire() {
+  $("btn-min").addEventListener("click", () => api.minimize());
+  $("btn-max").addEventListener("click", () => api.toggle_maximize());
+  $("btn-close").addEventListener("click", () => api.close());
+  // Başlık çubuğu: Windows'un kendi taşıma döngüsü (ekran kenarına yaslama dahil); çift tık ekranı kaplar.
+  $("titlebar").addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    if (e.detail === 2) api.toggle_maximize(); else api.start_drag();
+  });
+
+  $("composer").addEventListener("submit", submit);
+  $("url").addEventListener("input", () => onUrlChanged());
+  $("name").addEventListener("input", scheduleRender);
+  $("btn-paste").addEventListener("click", async () => {
+    const text = await api.clipboard();
+    if (text) setUrl(text); else toast("Panoda bir bağlantı yok.", true);
+  });
+  $("clip-chip").addEventListener("click", () => { setUrl($("clip-chip").dataset.url || ""); $("clip-chip").hidden = true; });
+
+  for (const b of $("target").querySelectorAll("button")) {
+    b.addEventListener("click", () => {
+      setTarget(b.dataset.value);
+      api.set_target(state.target);
+      if (state.target === "drive" && state.snap.drive.state === "missing") toast("Drive için rclone gerekli: PowerShell'de winget install Rclone.Rclone", true);
+    });
+  }
+  for (const b of $("rail-tabs").querySelectorAll("button")) {
+    b.addEventListener("click", () => { state.tab = b.dataset.tab; renderList(); });
+  }
+  $("stat-drive").addEventListener("click", () => {
+    const ds = state.snap.drive.state;
+    if (ds === "noremote") api.connect_drive();
+    else if (ds === "missing") toast("PowerShell'de winget install Rclone.Rclone komutuyla kur, sonra uygulamayı yeniden aç.", true);
+  });
+  $("stat-folder").addEventListener("click", async () => {
+    state.snap.folder = await api.choose_folder();
+    renderStatus();
+  });
+  $("auto").addEventListener("change", () => { state.snap.autoStart = $("auto").checked; api.set_auto(state.snap.autoStart); });
+
+  window.addEventListener("focus", checkClipboard);
+  // Sürükle-bırak: tarayıcıdan bağlantı ya da adres çubuğu
+  let dragDepth = 0;
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; $("drop").hidden = false; });
+  window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => {
+    e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+    const text = (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "").split(/\s+/)[0];
+    if (/^https?:\/\//i.test(text)) setUrl(text); else toast("Bırakılan şey bir bağlantı değil.", true);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === "v" && document.activeElement?.tagName !== "INPUT") $("btn-paste").click();
+  });
+}
+
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  state.snap = await api.init();
+  for (const item of state.snap.queue) state.items.set(item.id, item);
+  state.history = state.snap.history || [];
+  setTarget(state.snap.target);
+  wire();
+  renderStatus();
+  render();
+  checkClipboard();
+  setInterval(poll, 150);
+});

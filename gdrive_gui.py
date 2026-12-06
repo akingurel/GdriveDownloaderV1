@@ -1,3 +1,14 @@
+"""Video İndirici — masaüstü uygulaması.
+
+Arayüz HTML/CSS ile çizilir (pywebview, Windows'un WebView2 bileşeni). Bütün durum burada, Python'da
+tutulur; arayüz yalnız gösterir ve kısa aralıklarla olayları sorar. Böylece sayfa yenilense de bir
+şey kaybolmaz ve web içeriğinden gelen metinler (başlık, adres, hata) hiçbir zaman kod olarak çalışmaz.
+"""
+
+import ytdlp_loader  # noqa: F401  yt-dlp'yi içe aktaran her modülden önce gelmeli
+
+import ctypes
+import ctypes.wintypes
 import io
 import json
 import os
@@ -5,56 +16,35 @@ import queue
 import subprocess
 import sys
 import threading
+import time
+import uuid
+from collections import deque
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
 from urllib.parse import parse_qs, urlparse
 
-import customtkinter as ctk
-
-import ytdlp_loader  # noqa: F401  yt-dlp'yi içe aktaran her modülden önce gelmeli
 import bridge
 import jobs
 import ytdlp_update
 
 APP_NAME = "Video İndirici"
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+RES_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 HISTORY_FILE = bridge.config_dir() / "history.json"
-FORMAT_AUTO_LABEL = "Otomatik · en iyi kalite"
-TARGET_LOCAL = "Bilgisayar"
-TARGET_DRIVE = "Google Drive"
-
-# --- Palet ---------------------------------------------------------------
-BG = "#111214"
-SURFACE = "#1A1C20"
-SURFACE_2 = "#22252B"
-BORDER = "#2C3038"
-TEXT = "#ECEDEF"
-MUTED = "#8B909A"
-FAINT = "#5C616B"
-ACCENT = "#FF5A36"
-ACCENT_HOVER = "#E8482A"
-OK = "#3DD68C"
-WARN = "#F5B544"
-ERR = "#FF6B6B"
+COVERS_DIR = bridge.config_dir() / "covers"
+FORMAT_AUTO_LABEL = "Otomatik, en iyi kalite"
 
 SUPPORTED_SOURCES = {
-    "drive.google.com": "Google Drive",
-    "docs.google.com": "Google Drive",
-    "youtube.com": "YouTube",
-    "youtu.be": "YouTube",
-    "facebook.com": "Facebook",
-    "fb.watch": "Facebook",
-    "instagram.com": "Instagram",
-    "x.com": "X",
-    "twitter.com": "X",
-    "tiktok.com": "TikTok",
-    "vimeo.com": "Vimeo",
-    "dailymotion.com": "Dailymotion",
-    "twitch.tv": "Twitch",
-    "reddit.com": "Reddit",
+    "drive.google.com": "Google Drive", "docs.google.com": "Google Drive",
+    "youtube.com": "YouTube", "youtu.be": "YouTube",
+    "facebook.com": "Facebook", "fb.watch": "Facebook",
+    "instagram.com": "Instagram", "x.com": "X", "twitter.com": "X",
+    "tiktok.com": "TikTok", "vimeo.com": "Vimeo", "dailymotion.com": "Dailymotion",
+    "twitch.tv": "Twitch", "reddit.com": "Reddit",
 }
 
+
+# --- Saf yardımcılar ---------------------------------------------------------
 
 def detect_source(url):
     try:
@@ -93,14 +83,15 @@ def format_size(size):
         return None
     for unit in ("B", "KB", "MB", "GB"):
         if size < 1024:
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}".replace(".", ",")
         size /= 1024
-    return f"{size:.1f} TB"
+    return f"{size:.1f} TB".replace(".", ",")
 
 
 def build_format_options(info):
-    options = {FORMAT_AUTO_LABEL: (jobs.AUTO_FORMAT, "")}
-    rows = []
+    """[(etiket, format_spec, birleştirme_biçimi)] — ilki her zaman otomatik."""
+    options = [(FORMAT_AUTO_LABEL, jobs.AUTO_FORMAT, "")]
+    rows, seen = [], set()
     for item in info.get("formats") or []:
         fid = item.get("format_id")
         if not fid or item.get("vcodec") == "none":
@@ -115,9 +106,7 @@ def build_format_options(info):
         size = format_size(item.get("filesize") or item.get("filesize_approx"))
         if size:
             parts.append(size)
-        if not has_audio:
-            parts.append("+ ses")
-        label = " · ".join(parts)
+        label = ", ".join(parts)
         if has_audio:
             spec = fid
         elif ext == "mp4":
@@ -125,12 +114,12 @@ def build_format_options(info):
         else:
             spec = f"{fid}+bestaudio/best"
         merge = ext if ext in ("mp4", "webm", "mkv") and not has_audio else ""
+        if label in seen:
+            label = f"{label} ({fid})"
+        seen.add(label)
         rows.append((height or 0, label, spec, merge))
     rows.sort(key=lambda r: r[0], reverse=True)
-    for _, label, spec, merge in rows:
-        if label in options:
-            label = f"{label} ({spec.split('+')[0]})"
-        options[label] = (spec, merge)
+    options += [(label, spec, merge) for _, label, spec, merge in rows]
     return options
 
 
@@ -139,164 +128,416 @@ def load_history():
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-            if isinstance(data, list):
-                return data
         except (OSError, ValueError):
             continue
+        if isinstance(data, list):
+            for record in data:
+                record.setdefault("id", uuid.uuid4().hex[:12])
+            return data
     return []
 
 
-def open_in_explorer(path):
+def read_clipboard_text() -> str:
+    """Windows panosundaki metni okur (tkinter gerektirmeden)."""
+    if os.name != "nt":
+        return ""
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    user32.GetClipboardData.restype = ctypes.c_void_p
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    if not user32.OpenClipboard(None):
+        return ""
+    try:
+        handle = user32.GetClipboardData(13)  # CF_UNICODETEXT
+        if not handle:
+            return ""
+        pointer = kernel32.GlobalLock(handle)
+        if not pointer:
+            return ""
+        try:
+            return ctypes.wstring_at(pointer)[:4096]
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+
+
+def save_history_cover(item_id, data_uri):
+    """Geçmiş için küçük kapak dosyası; data_uri None ise siler."""
+    if not item_id or not all(c.isalnum() for c in str(item_id)):
+        return
+    path = COVERS_DIR / f"{item_id}.jpg"
+    try:
+        if not data_uri:
+            path.unlink(missing_ok=True)
+            return
+        import base64
+        from PIL import Image
+        raw = base64.b64decode(data_uri.split(",", 1)[1])
+        image = Image.open(io.BytesIO(raw)).convert("RGB")
+        image.thumbnail((200, 200))
+        COVERS_DIR.mkdir(parents=True, exist_ok=True)
+        image.save(path, "JPEG", quality=78)
+    except Exception:
+        pass
+
+
+def history_cover(item_id):
+    if not item_id or not all(c.isalnum() for c in str(item_id)):
+        return None
+    path = COVERS_DIR / f"{item_id}.jpg"
+    try:
+        import base64
+        return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    except OSError:
+        return None
+
+
+def reveal_in_explorer(path):
     try:
         if path and os.path.exists(path):
             subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
-        elif path:
-            os.startfile(os.path.dirname(path) or path)
+        elif path and os.path.isdir(os.path.dirname(path)):
+            os.startfile(os.path.dirname(path))
     except OSError:
         pass
 
 
-def font(size=13, weight="normal"):
-    return ctk.CTkFont(family="Segoe UI", size=size, weight=weight)
+def eta_text(seconds):
+    if not seconds:
+        return ""
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f"{seconds // 3600} sa {seconds % 3600 // 60} dk"
+    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def ghost_button(master, text, command, width=110):
-    return ctk.CTkButton(
-        master, text=text, command=command, width=width, height=36, corner_radius=10,
-        fg_color=SURFACE_2, hover_color=BORDER, border_width=1, border_color=BORDER,
-        text_color=TEXT, font=font(13),
-    )
+# --- Çekirdek ---------------------------------------------------------------
 
-
-class QueueRow(ctk.CTkFrame):
-    """Kuyruktaki tek iş: başlık, rozetler, ince ilerleme çubuğu, durum."""
-
-    def __init__(self, master, title, source, target, on_cancel, on_open):
-        super().__init__(master, fg_color=SURFACE_2, corner_radius=12, border_width=1, border_color=BORDER)
-        self.grid_columnconfigure(0, weight=1)
-        self.path = None
-        self.on_open = on_open
-
-        self.title_label = ctk.CTkLabel(self, text=title, font=font(14, "bold"), text_color=TEXT, anchor="w")
-        self.title_label.grid(row=0, column=0, sticky="ew", padx=(16, 8), pady=(12, 0))
-
-        badges = ctk.CTkFrame(self, fg_color="transparent")
-        badges.grid(row=1, column=0, sticky="w", padx=14, pady=(4, 0))
-        self._badge(badges, source, MUTED)
-        self._badge(badges, "☁ Drive" if target == "drive" else "⤓ Bilgisayar", MUTED)
-
-        self.action = ctk.CTkButton(
-            self, text="İptal", width=74, height=30, corner_radius=8, fg_color="transparent",
-            hover_color=BORDER, text_color=MUTED, font=font(12), command=on_cancel,
-        )
-        self.action.grid(row=0, column=1, rowspan=2, padx=12, pady=(12, 0))
-
-        self.bar = ctk.CTkProgressBar(self, height=4, corner_radius=2, fg_color=BORDER, progress_color=ACCENT)
-        self.bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=16, pady=(10, 4))
-        self.bar.set(0)
-
-        self.status = ctk.CTkLabel(self, text="Sırada bekliyor", font=font(12), text_color=FAINT, anchor="w",
-                                   justify="left", wraplength=760)
-        self.status.grid(row=3, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 10))
-
-    def _badge(self, master, text, color):
-        ctk.CTkLabel(
-            master, text=f" {text} ", font=font(11), text_color=color, fg_color=SURFACE,
-            corner_radius=6, height=20,
-        ).pack(side="left", padx=2)
-
-    def set_title(self, title):
-        self.title_label.configure(text=title if len(title) < 80 else title[:77] + "…")
-
-    def set_progress(self, ratio, text):
-        if ratio is None:
-            if self.bar.cget("mode") != "indeterminate":
-                self.bar.configure(mode="indeterminate")
-                self.bar.start()
-        else:
-            if self.bar.cget("mode") != "determinate":
-                self.bar.stop()
-                self.bar.configure(mode="determinate")
-            self.bar.set(ratio)
-        if text:
-            self.status.configure(text=text, text_color=MUTED)
-
-    def set_done(self, path, text):
-        self.bar.stop()
-        self.bar.configure(mode="determinate", progress_color=OK)
-        self.bar.set(1)
-        self.path = path
-        self.status.configure(text=text, text_color=OK)
-        if path and not str(path).startswith(("gdrive", "drive")) and ":" in str(path)[:3]:
-            self.action.configure(text="Göster", text_color=TEXT, command=lambda: self.on_open(self.path))
-        else:
-            self.action.configure(text="Tamam", state="disabled")
-
-    def set_failed(self, text):
-        self.bar.stop()
-        self.bar.configure(mode="determinate", progress_color=ERR)
-        self.bar.set(1)
-        self.status.configure(text=text, text_color=ERR)
-        self.action.configure(text="Kapat", text_color=MUTED, command=self.destroy)
-
-
-class VideoIndiriciApp(ctk.CTk):
-    def __init__(self, cfg, initial_url=""):
-        super().__init__(fg_color=BG)
+class Core:
+    def __init__(self, cfg):
         self.cfg = cfg
-        self.title(APP_NAME)
-        icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "assets" / "icon.ico"
-        if icon.exists():
-            try:
-                self.iconbitmap(str(icon))
-                self.after(250, lambda: self.iconbitmap(str(icon)))  # customtkinter varsayılanı ezmesin
-            except Exception:
-                pass
-        self.geometry("940x720")
-        self.after(10, self.dark_title_bar)
-        self.minsize(820, 620)
-
         self.download_folder = cfg.get("download_folder") or default_download_folder()
         self.history = load_history()
-        self.format_options = {FORMAT_AUTO_LABEL: (jobs.AUTO_FORMAT, "")}
-        self.context = None  # eklentiden gelen bağlam (referer, çerezler, medya adresi)
-        self.ui_events = queue.Queue()
+        self.items = {}          # kuyruk: id -> görünen kayıt
+        self.jobs = {}           # id -> jobs.Job
+        self.cancel = {}         # id -> threading.Event
+        self.contexts = {}       # giriş alanındaki adres için bağlam: ctx -> jobs.Job
+        self.formats = {}        # ctx -> [(etiket, spec, merge)]
+        self.previews = {}       # ctx -> {title, cover, accent, ...}
+        self.events = deque()
+        self.lock = threading.Lock()
         self.work = queue.Queue()
-        self.rows = {}
-        self.cancel_flags = {}
-        self.job_seq = 0
-
-        self.server = bridge.start_server(lambda p: self.ui_events.put(("incoming", p)), cfg["token"])
-
-        self.build()
-        self.refresh_history()
-        self.set_target(TARGET_DRIVE if cfg.get("last_target") == "drive" else TARGET_LOCAL)
+        self.window = None
+        self.drive_state = "unknown"
+        self.server = bridge.start_server(self.on_bridge_job, cfg["token"])
         threading.Thread(target=self.worker_loop, daemon=True).start()
         threading.Thread(target=self.update_ytdlp, daemon=True).start()
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.after(80, self.pump_events)
-        if initial_url:
-            self.after(300, lambda: self.accept_job(jobs.Job(page_url=initial_url), from_protocol=True))
+        threading.Thread(target=self.check_drive, daemon=True).start()
 
-    @staticmethod
-    def ytdlp_text():
+    # olaylar
+    def raise_window(self):
+        """Tarayıcıdan iş gelince pencereyi öne getir (küçültülmüşse geri aç)."""
+        hwnd = own_window(APP_NAME)
+        if not hwnd or os.name != "nt":
+            return
+        user32 = ctypes.windll.user32
+        h = ctypes.c_void_p(hwnd)
+        if user32.IsIconic(h):
+            user32.ShowWindow(h, 9)  # SW_RESTORE
+        # Windows başka uygulamanın öne geçmesini kısıtlar: kısa süre en üste alıp bırakmak güvenilir yol.
+        user32.SetWindowPos(h, ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0003)   # HWND_TOPMOST, NOMOVE|NOSIZE
+        user32.SetWindowPos(h, ctypes.c_void_p(-2), 0, 0, 0, 0, 0x0043)   # HWND_NOTOPMOST, +SHOWWINDOW
+        user32.SetForegroundWindow(h)
+
+    def emit(self, kind, data=None):
+        if kind == "focus":
+            threading.Thread(target=self.raise_window, daemon=True).start()
+        with self.lock:
+            self.events.append({"kind": kind, "data": data})
+            while len(self.events) > 2000:
+                self.events.popleft()
+
+    def drain(self):
+        with self.lock:
+            out = list(self.events)
+            self.events.clear()
+        return out
+
+    # durum anlık görüntüsü
+    def snapshot(self):
         import yt_dlp.version
-        where = "güncellendi" if ytdlp_loader.SOURCE == "updated" else "yerleşik"
-        return f"yt-dlp {yt_dlp.version.__version__} · {where}"
+        return {
+            "bridge": self.server is not None,
+            "ytdlp": {"version": yt_dlp.version.__version__, "updated": ytdlp_loader.SOURCE == "updated"},
+            "target": self.cfg.get("last_target", "local"),
+            "folder": self.download_folder,
+            "autoStart": bool(self.cfg.get("auto_start")),
+            "drive": {"state": self.drive_state,
+                      "where": f"{self.cfg['rclone_remote']}:{self.cfg['drive_folder']}"},
+            "queue": sorted(self.items.values(), key=lambda x: x["created"]),
+            "history": [dict(r, cover=history_cover(r.get("id"))) for r in self.history[:120]],
+        }
+
+    # eklentiden / ikinci kopyadan gelen iş
+    def on_bridge_job(self, payload):
+        if payload.get("focusOnly"):
+            self.emit("focus")
+            return
+        job = jobs.job_from_payload(payload)
+        from_protocol = bool(payload.get("fromProtocol"))
+        # Tarayıcıdaki ad penceresinden gelen iş hemen başlar; protokol bağlantısı (her web sayfası
+        # açabilir) asla kendiliğinden başlamaz.
+        start_now = bool(payload.get("startNow")) and not from_protocol
+        if (start_now or self.cfg.get("auto_start")) and not from_protocol:
+            self.enqueue_job(job, self.cfg.get("last_target", "local"))
+            self.emit("focus")
+            return
+        ctx = uuid.uuid4().hex[:10]
+        self.contexts[ctx] = job
+        self.emit("incoming", {"ctx": ctx, "url": job.display_url, "fileName": job.file_name,
+                               "title": job.title, "source": detect_source(job.display_url),
+                               "hasContext": bool(job.cookies or job.media_url)})
+        self.emit("focus")
+        self.fetch_preview(ctx, job.display_url)
+
+    # giriş alanındaki adres için önizleme ve kaliteler
+    def fetch_preview(self, ctx, url):
+        job = self.contexts.get(ctx)
+        if job is None or job.display_url != url:
+            job = jobs.Job(page_url=url)
+            self.contexts[ctx] = job
+
+        def run():
+            import media_meta  # PIL: yalnız arayüz yolunda yüklenir
+            try:
+                used, info = jobs.probe(job)
+                job.resolved_url = used
+                if not job.title:
+                    job.title = info.get("title") or ""
+                options = build_format_options(info)
+                self.formats[ctx] = options
+                cover, accent = media_meta.cover(media_meta.best_thumbnail(info) or job.poster, job.referer)
+                preview = {
+                    "ctx": ctx, "title": jobs.pick_stem(job, used, info), "source": detect_source(job.display_url),
+                    "duration": info.get("duration"), "height": info.get("height"),
+                    "cover": cover, "accent": accent, "formats": [label for label, _, _ in options],
+                }
+                self.previews[ctx] = preview
+                self.emit("preview", preview)
+            except jobs.JobError as e:
+                self.emit("preview_error", {"ctx": ctx, "message": str(e)})
+            except Exception as e:
+                self.emit("preview_error", {"ctx": ctx, "message": f"Beklenmedik hata: {e}"})
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def enqueue(self, data):
+        url = str(data.get("url") or "").strip()
+        ctx = data.get("ctx")
+        if not url.startswith(("http://", "https://")):
+            return {"ok": False, "message": "Geçerli bir bağlantı girin."}
+        job = self.contexts.get(ctx) if ctx else None
+        if job is None or job.display_url != url:
+            job = jobs.Job(page_url=url)
+        job = jobs.Job(**{**job.__dict__})
+        options = self.formats.get(ctx) or [(FORMAT_AUTO_LABEL, jobs.AUTO_FORMAT, "")]
+        index = data.get("format") if isinstance(data.get("format"), int) else 0
+        if 0 <= index < len(options):
+            _, job.format_spec, job.merge_format = options[index]
+        if "fileName" in data:
+            job.file_name = jobs.clean_file_name(data.get("fileName"))
+        target = "drive" if data.get("target") == "drive" else "local"
+        if target == "drive" and not jobs.rclone_path():
+            return {"ok": False, "message": "Drive için rclone gerekli: PowerShell'de winget install Rclone.Rclone"}
+        item_id = self.enqueue_job(job, target, self.previews.get(ctx))
+        return {"ok": True, "id": item_id}
+
+    def enqueue_job(self, job, target, preview=None):
+        job.target = target
+        item_id = uuid.uuid4().hex[:12]
+        item = {
+            "id": item_id, "title": job.file_name or (preview or {}).get("title") or job.title or job.display_url,
+            "source": detect_source(job.display_url), "target": target, "status": "queued",
+            "ratio": 0, "speed": 0, "eta": "", "note": "Sırada", "path": "",
+            "cover": (preview or {}).get("cover"), "accent": (preview or {}).get("accent"),
+            "duration": (preview or {}).get("duration"), "created": time.time(),
+        }
+        self.items[item_id] = item
+        self.jobs[item_id] = job
+        self.cancel[item_id] = threading.Event()
+        self.emit("item", item)
+        if not item["cover"]:
+            threading.Thread(target=self.fill_cover, args=(item_id,), daemon=True).start()
+        self.work.put(item_id)
+        return item_id
+
+    def fill_cover(self, item_id):
+        import media_meta
+        job = self.jobs.get(item_id)
+        if not job:
+            return
+        try:
+            used, info = jobs.probe(job)
+            url = media_meta.best_thumbnail(info) or job.poster
+            title = jobs.pick_stem(job, used, info)
+        except Exception:
+            url, title = job.poster, None
+        cover, accent = media_meta.cover(url, job.referer) if url else (None, media_meta.DEFAULT_ACCENT)
+        self.update_item(item_id, cover=cover, accent=accent,
+                         **({"title": title} if title and not job.file_name else {}))
+
+    def update_item(self, item_id, **changes):
+        item = self.items.get(item_id)
+        if not item:
+            return
+        item.update(changes)
+        self.emit("item", item)
+
+    def cancel_item(self, item_id):
+        flag = self.cancel.get(item_id)
+        if flag:
+            flag.set()
+            if self.items.get(item_id, {}).get("status") == "queued":
+                self.update_item(item_id, status="cancelled", note="İptal edildi")
+
+    def dismiss(self, item_id):
+        item = self.items.get(item_id)
+        if item and item["status"] in ("done", "failed", "cancelled"):
+            del self.items[item_id]
+            self.emit("removed", {"id": item_id})
+
+    def worker_loop(self):
+        while True:
+            item_id = self.work.get()
+            job, flag = self.jobs.get(item_id), self.cancel.get(item_id)
+            if job is None or flag is None or flag.is_set():
+                continue
+            self.update_item(item_id, status="active", note="Başlıyor")
+            try:
+                if job.target == "drive":
+                    dest = jobs.stream_to_drive(
+                        job, self.cfg["rclone_remote"], self.cfg["drive_folder"],
+                        on_progress=lambda r, n, s=None, e=None, i=item_id: self.update_item(
+                            i, ratio=r if r is not None else self.items[i]["ratio"],
+                            note=n or "Drive'a aktarılıyor", speed=s or 0, eta=e or ""),
+                        cancel_event=flag,
+                    )
+                    self.finish(item_id, dest, "Drive'a kaydedildi")
+                else:
+                    info, path = jobs.run_local(job, self.download_folder, hook=self.make_hook(item_id, flag),
+                                                cancel_event=flag)
+                    self.finish(item_id, path, "İndirildi", info.get("filesize") or info.get("filesize_approx"))
+            except jobs.JobError as e:
+                cancelled = flag.is_set()
+                self.update_item(item_id, status="cancelled" if cancelled else "failed",
+                                 note="İptal edildi" if cancelled else str(e), speed=0)
+            except Exception as e:
+                self.update_item(item_id, status="failed", note=f"Beklenmedik hata: {e}", speed=0)
+
+    def finish(self, item_id, path, label, size=None):
+        item = self.items.get(item_id)
+        if not item:
+            return
+        if item["target"] == "local" and path and os.path.exists(path):
+            size = os.path.getsize(path)
+        self.update_item(item_id, status="done", ratio=1, speed=0, eta="", path=str(path),
+                         note=label, size=format_size(size) or "")
+        record = {
+            "id": item_id, "title": item["title"], "path": str(path), "source": item["source"],
+            "target": item["target"], "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "size": format_size(size) or "",
+        }
+        save_history_cover(item_id, item.get("cover"))
+        self.history.insert(0, record)
+        for old in self.history[300:]:
+            save_history_cover(old.get("id"), None)
+        del self.history[300:]
+        try:
+            HISTORY_FILE.write_text(json.dumps(self.history, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+        self.emit("history", dict(record, cover=history_cover(item_id)))
+
+    def make_hook(self, item_id, flag):
+        last = [0.0]
+
+        def hook(d):
+            if flag.is_set():
+                raise jobs.JobError("İptal edildi.")
+            now = time.time()
+            if d.get("status") == "downloading" and now - last[0] >= 0.25:
+                last[0] = now
+                total = d.get("total_bytes") or d.get("total_bytes_estimate")
+                done = d.get("downloaded_bytes") or 0
+                self.update_item(item_id, ratio=(done / total) if total else self.items[item_id]["ratio"],
+                                 speed=d.get("speed") or 0, eta=eta_text(d.get("eta")),
+                                 note=f"{format_size(done) or '0 B'} / {format_size(total) or '?'}")
+            elif d.get("status") == "finished":
+                self.update_item(item_id, speed=0, eta="", note="Birleştiriliyor")
+        return hook
+
+    # ayarlar
+    def set_target(self, target):
+        self.cfg["last_target"] = "drive" if target == "drive" else "local"
+        bridge.save_config(self.cfg)
+        if self.cfg["last_target"] == "drive":
+            threading.Thread(target=self.check_drive, daemon=True).start()
+
+    def set_auto(self, value):
+        self.cfg["auto_start"] = bool(value)
+        bridge.save_config(self.cfg)
+
+    def set_folder(self, folder):
+        if folder and os.path.isdir(folder):
+            self.download_folder = folder
+            self.cfg["download_folder"] = folder
+            bridge.save_config(self.cfg)
+
+    def check_drive(self):
+        if not jobs.rclone_path():
+            state = "missing"
+        elif jobs.remote_ready(self.cfg["rclone_remote"]):
+            state = "ready"
+        else:
+            state = "noremote"
+        self.drive_state = state
+        self.emit("drive", {"state": state})
+
+    def connect_drive(self):
+        def run():
+            self.emit("drive", {"state": "connecting"})
+            try:
+                jobs.connect_drive(self.cfg["rclone_remote"], self.cfg.get("google_client_id", ""),
+                                   self.cfg.get("google_client_secret", ""))
+                self.drive_state = "ready"
+                self.emit("drive", {"state": "ready"})
+            except jobs.JobError as e:
+                self.drive_state = "noremote"
+                self.emit("drive", {"state": "noremote", "message": str(e)})
+        threading.Thread(target=run, daemon=True).start()
 
     def update_ytdlp(self):
-        """Arka planda, günde en fazla bir kez: siteler değiştikçe indirmeler bozulmasın."""
         import yt_dlp.version
         try:
             new = ytdlp_update.check_and_update(yt_dlp.version.__version__)
         except Exception:
-            return  # internet yok, GitHub erişilemez vb.: eldeki sürümle devam
+            return
         if new:
-            self.ui_events.put(("ytdlp_ready", new))
+            self.emit("ytdlp", {"downloaded": new})
 
-    def on_close(self):
-        """Pencere kapanırken yarım işleri durdur: Drive'da kesik dosya, diskte çerez kalmasın."""
-        for flag in self.cancel_flags.values():
+    def path_of(self, item_id):
+        item = self.items.get(item_id)
+        if item and item.get("path"):
+            return item["path"]
+        for record in self.history:
+            if record.get("id") == item_id:
+                return record.get("path")
+        return None
+
+    def shutdown(self):
+        for flag in self.cancel.values():
             flag.set()
         jobs.kill_all_active()
         jobs.cleanup_stale_cookie_files()
@@ -305,501 +546,193 @@ class VideoIndiriciApp(ctk.CTk):
                 self.server.shutdown()
             except Exception:
                 pass
-        self.destroy()
 
-    def dark_title_bar(self):
-        """Windows 10/11 başlık çubuğunu koyu temaya çeker."""
-        try:
-            import ctypes
-            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
-            value = ctypes.c_int(1)
-            for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (yeni / eski)
-                if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), 4) == 0:
-                    break
-            color = ctypes.c_int(0x00141211)  # BGR: #111214
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(color), 4)
-        except Exception:
-            pass
 
-    # --- Yerleşim ---------------------------------------------------------
-    def build(self):
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(3, weight=1)
+class Api:
+    """Arayüzün çağırabildiği tek yüzey. Yalnız kimlik ve basit değerler alır; yol almaz."""
 
-        header = ctk.CTkFrame(self, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=28, pady=(22, 6))
-        header.grid_columnconfigure(1, weight=1)
-        logo = ctk.CTkLabel(header, text="⤓", width=40, height=40, corner_radius=12, fg_color=ACCENT,
-                            text_color="#FFFFFF", font=font(22, "bold"))
-        logo.grid(row=0, column=0, rowspan=2, padx=(0, 14))
-        ctk.CTkLabel(header, text=APP_NAME, font=font(22, "bold"), text_color=TEXT, anchor="w").grid(
-            row=0, column=1, sticky="w")
-        ctk.CTkLabel(header, text="Tarayıcıda oynayan videoyu tek tıkla bilgisayarına ya da Drive'ına al.",
-                     font=font(12), text_color=MUTED, anchor="w").grid(row=1, column=1, sticky="w")
-        connected = self.server is not None
-        self.bridge_label = ctk.CTkLabel(
-            header, text=("●  Eklenti bağlantısı açık" if connected else "●  Eklenti bağlantısı kapalı"),
-            font=font(12), text_color=OK if connected else WARN,
-        )
-        self.bridge_label.grid(row=0, column=2, sticky="e")
-        self.ytdlp_label = ctk.CTkLabel(header, text=self.ytdlp_text(), font=font(11), text_color=FAINT)
-        self.ytdlp_label.grid(row=1, column=2, sticky="e")
+    def __init__(self, core):
+        self._core = core
+        self._maximized = False
+        self._restore_rect = None
+        self._dragging = False
 
-        # Adres kartı
-        card = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=16, border_width=1, border_color=BORDER)
-        card.grid(row=1, column=0, sticky="ew", padx=28, pady=(14, 10))
-        card.grid_columnconfigure(0, weight=1)
+    def init(self):
+        return self._core.snapshot()
 
-        self.url_entry = ctk.CTkEntry(
-            card, height=48, corner_radius=12, border_width=1, border_color=BORDER, fg_color=BG,
-            text_color=TEXT, placeholder_text="Video ya da sayfa bağlantısını yapıştır…",
-            placeholder_text_color=FAINT, font=font(15),
-        )
-        self.url_entry.grid(row=0, column=0, sticky="ew", padx=(18, 8), pady=(18, 6))
-        self.url_entry.bind("<KeyRelease>", self.on_url_typed)
-        self.url_entry.bind("<Return>", lambda e: self.start_format_fetch())
-        ghost_button(card, "Yapıştır", self.paste_url, width=96).grid(row=0, column=1, padx=(0, 18), pady=(18, 6))
+    def poll(self):
+        return self._core.drain()
 
-        self.source_label = ctk.CTkLabel(card, text="YouTube, X, Instagram, Drive ve yüzlerce site · "
-                                         "ya da eklentinin yakaladığı herhangi bir video",
-                                         font=font(12), text_color=FAINT, anchor="w")
-        self.source_label.grid(row=1, column=0, columnspan=2, sticky="ew", padx=20)
+    def clipboard(self):
+        text = read_clipboard_text().strip()
+        return text if text.startswith(("http://", "https://")) and len(text) < 2048 else ""
 
-        opts = ctk.CTkFrame(card, fg_color="transparent")
-        opts.grid(row=2, column=0, columnspan=2, sticky="ew", padx=18, pady=(14, 0))
-        opts.grid_columnconfigure(1, weight=1)
-
-        ctk.CTkLabel(opts, text="Kalite", font=font(12), text_color=MUTED, width=56, anchor="w").grid(
-            row=0, column=0, sticky="w")
-        self.format_combo = ctk.CTkOptionMenu(
-            opts, values=[FORMAT_AUTO_LABEL], height=36, corner_radius=10, fg_color=SURFACE_2,
-            button_color=SURFACE_2, button_hover_color=BORDER, text_color=TEXT, font=font(13),
-            dropdown_fg_color=SURFACE_2, dropdown_hover_color=BORDER, dropdown_text_color=TEXT,
-            dropdown_font=font(13), dynamic_resizing=False,
-        )
-        self.format_combo.grid(row=0, column=1, sticky="ew", padx=(0, 8))
-        self.fetch_btn = ghost_button(opts, "Kaliteleri getir", self.start_format_fetch, width=130)
-        self.fetch_btn.grid(row=0, column=2)
-
-        ctk.CTkLabel(opts, text="Hedef", font=font(12), text_color=MUTED, width=56, anchor="w").grid(
-            row=1, column=0, sticky="w", pady=(12, 0))
-        self.target_seg = ctk.CTkSegmentedButton(
-            opts, values=[TARGET_LOCAL, TARGET_DRIVE], command=self.set_target, height=36, corner_radius=10,
-            fg_color=SURFACE_2, selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
-            unselected_color=SURFACE_2, unselected_hover_color=BORDER, text_color=TEXT, font=font(13),
-        )
-        self.target_seg.grid(row=1, column=1, sticky="w", pady=(12, 0))
-        self.dest_label = ctk.CTkLabel(opts, text="", font=font(12), text_color=MUTED, anchor="e")
-        self.dest_label.grid(row=1, column=1, sticky="e", padx=(0, 8), pady=(12, 0))
-        self.dest_btn = ghost_button(opts, "Değiştir", self.change_destination, width=130)
-        self.dest_btn.grid(row=1, column=2, pady=(12, 0))
-
-        self.download_btn = ctk.CTkButton(
-            card, text="İndir", height=48, corner_radius=12, fg_color=ACCENT, hover_color=ACCENT_HOVER,
-            text_color="#FFFFFF", font=font(15, "bold"), command=self.enqueue_current,
-        )
-        self.download_btn.grid(row=3, column=0, columnspan=2, sticky="ew", padx=18, pady=(18, 8))
-
-        self.status_label = ctk.CTkLabel(card, text="Hazır", font=font(12), text_color=FAINT)
-        self.status_label.grid(row=4, column=0, columnspan=2, pady=(0, 12))
-
-        # Kuyruk / geçmiş
-        tabs = ctk.CTkFrame(self, fg_color="transparent")
-        tabs.grid(row=2, column=0, sticky="ew", padx=28, pady=(8, 6))
-        self.view_seg = ctk.CTkSegmentedButton(
-            tabs, values=["Kuyruk", "Geçmiş"], command=self.show_view, height=32, corner_radius=10,
-            fg_color=SURFACE, selected_color=SURFACE_2, selected_hover_color=BORDER,
-            unselected_color=SURFACE, unselected_hover_color=SURFACE_2, text_color=TEXT, font=font(13),
-        )
-        self.view_seg.pack(side="left")
-        self.view_seg.set("Kuyruk")
-        self.auto_switch = ctk.CTkSwitch(
-            tabs, text="Eklentiden geleni hemen indir", font=font(12), text_color=MUTED,
-            progress_color=ACCENT, button_color=TEXT, fg_color=BORDER,
-            command=self.toggle_auto,
-        )
-        self.auto_switch.pack(side="right")
-        if self.cfg.get("auto_start"):
-            self.auto_switch.select()
-
-        body = ctk.CTkFrame(self, fg_color="transparent")
-        body.grid(row=3, column=0, sticky="nsew", padx=20, pady=(0, 18))
-        body.grid_columnconfigure(0, weight=1)
-        body.grid_rowconfigure(0, weight=1)
-        scroll_style = dict(fg_color="transparent", scrollbar_button_color=BG,
-                            scrollbar_button_hover_color=SURFACE_2)
-        self.queue_frame = ctk.CTkScrollableFrame(body, **scroll_style)
-        self.history_frame = ctk.CTkScrollableFrame(body, **scroll_style)
-        for frame in (self.queue_frame, self.history_frame):
-            frame.grid_columnconfigure(0, weight=1)
-        self.queue_empty = ctk.CTkLabel(
-            self.queue_frame, text="Kuyruk boş.\nBir bağlantı yapıştır ya da tarayıcıda videonun üstündeki "
-                                   "İndir düğmesine bas.", font=font(13), text_color=FAINT, justify="center")
-        self.queue_empty.grid(row=0, column=0, pady=40)
-        self.show_view("Kuyruk")
-
-    # --- Görünüm yardımcıları -------------------------------------------
-    def show_view(self, name):
-        self.queue_frame.grid_forget()
-        self.history_frame.grid_forget()
-        (self.queue_frame if name == "Kuyruk" else self.history_frame).grid(row=0, column=0, sticky="nsew")
-
-    def set_status(self, text, color=FAINT):
-        self.status_label.configure(text=text, text_color=color)
-
-    def set_target(self, value):
-        self.target_seg.set(value)
-        drive = value == TARGET_DRIVE
-        self.cfg["last_target"] = "drive" if drive else "local"
-        bridge.save_config(self.cfg)
-        if drive:
-            remote = self.cfg["rclone_remote"]
-            self.dest_label.configure(text=f"{remote}:{self.cfg['drive_folder']}  ·  kontrol ediliyor…",
-                                      text_color=MUTED)
-            self.dest_btn.configure(text="Drive'a bağlan", state="normal", command=self.connect_drive)
-            threading.Thread(target=self.check_drive, daemon=True).start()
-        else:
-            self.dest_label.configure(text=self.short_path(self.download_folder), text_color=MUTED)
-            self.dest_btn.configure(text="Değiştir", state="normal", command=self.change_destination)
-
-    def check_drive(self):
-        if not jobs.rclone_path():
-            self.ui_events.put(("drive_state", "missing"))
-        elif jobs.remote_ready(self.cfg["rclone_remote"]):
-            self.ui_events.put(("drive_state", "ready"))
-        else:
-            self.ui_events.put(("drive_state", "noremote"))
-
-    def apply_drive_state(self, state):
-        if self.target_seg.get() != TARGET_DRIVE:
-            return
-        remote = f"{self.cfg['rclone_remote']}:{self.cfg['drive_folder']}"
-        if state == "ready":
-            self.dest_label.configure(text=f"☁ {remote}  ·  diske yazılmaz", text_color=OK)
-            self.dest_btn.configure(text="Bağlı", state="disabled")
-        elif state == "missing":
-            self.dest_label.configure(text="rclone kurulu değil", text_color=WARN)
-            self.dest_btn.configure(text="Nasıl kurulur?", state="normal", command=self.explain_rclone)
-        else:
-            self.dest_label.configure(text="Drive hesabı bağlı değil", text_color=WARN)
-            self.dest_btn.configure(text="Drive'a bağlan", state="normal", command=self.connect_drive)
-
-    def explain_rclone(self):
-        messagebox.showinfo(
-            "rclone gerekli",
-            "Drive'a diske yazmadan kaydetmek için ücretsiz rclone aracı kullanılıyor.\n\n"
-            "PowerShell'de şu komutu çalıştırın:\n\n    winget install Rclone.Rclone\n\n"
-            "Ardından uygulamayı yeniden açıp \"Drive'a bağlan\" düğmesine basın.",
-        )
-
-    def connect_drive(self):
-        if not jobs.rclone_path():
-            self.explain_rclone()
-            return
-        self.dest_btn.configure(text="Tarayıcıda giriş…", state="disabled")
-        self.set_status("Tarayıcıda Google girişi açıldı; izin verdikten sonra buraya dönün.", WARN)
-
-        def run():
-            try:
-                jobs.connect_drive(self.cfg["rclone_remote"], self.cfg.get("google_client_id", ""),
-                                   self.cfg.get("google_client_secret", ""))
-                self.ui_events.put(("drive_state", "ready"))
-                self.ui_events.put(("status", ("Drive bağlandı.", OK)))
-            except jobs.JobError as e:
-                self.ui_events.put(("drive_state", "noremote"))
-                self.ui_events.put(("status", (str(e), ERR)))
-
-        threading.Thread(target=run, daemon=True).start()
-
-    def change_destination(self):
-        folder = filedialog.askdirectory(initialdir=self.download_folder)
-        if folder:
-            self.download_folder = folder
-            self.cfg["download_folder"] = folder
-            bridge.save_config(self.cfg)
-            self.dest_label.configure(text=self.short_path(folder))
-
-    def toggle_auto(self):
-        self.cfg["auto_start"] = bool(self.auto_switch.get())
-        bridge.save_config(self.cfg)
-
-    @staticmethod
-    def short_path(path, limit=46):
-        return path if len(path) <= limit else "…" + path[-(limit - 1):]
-
-    # --- Adres ve formatlar ---------------------------------------------
-    def paste_url(self):
-        try:
-            text = self.clipboard_get().strip()
-        except Exception:
-            return
-        self.url_entry.delete(0, "end")
-        self.url_entry.insert(0, text)
-        self.on_url_typed()
-
-    def on_url_typed(self, event=None):
-        url = self.url_entry.get().strip()
-        if self.context and url != self.context.display_url:
-            self.context = None
-        self.source_label.configure(
-            text=f"Kaynak: {detect_source(url)}" if url else "YouTube, X, Instagram, Drive ve yüzlerce site",
-            text_color=MUTED if url else FAINT,
-        )
-        self.reset_formats()
-
-    def reset_formats(self):
-        self.format_options = {FORMAT_AUTO_LABEL: (jobs.AUTO_FORMAT, "")}
-        self.format_combo.configure(values=[FORMAT_AUTO_LABEL])
-        self.format_combo.set(FORMAT_AUTO_LABEL)
-
-    def current_job(self):
-        url = self.url_entry.get().strip()
-        if not url:
+    def preview(self, url, ctx=None):
+        url = str(url or "").strip()
+        if not url.startswith(("http://", "https://")):
             return None
-        if self.context and self.context.display_url == url:
-            return self.context
-        return jobs.Job(page_url=url, referer="")
+        ctx = ctx if isinstance(ctx, str) and ctx in self._core.contexts else uuid.uuid4().hex[:10]
+        self._core.fetch_preview(ctx, url)
+        return ctx
 
-    def accept_job(self, job, from_protocol=False):
-        """Eklentiden ya da komut satırından gelen işi forma yükler.
-        Protokol bağlantısıyla (herhangi bir web sayfası açabilir) gelen iş asla kendiliğinden başlamaz."""
-        self.context = job
-        self.url_entry.delete(0, "end")
-        self.url_entry.insert(0, job.display_url)
-        self.source_label.configure(
-            text=f"Kaynak: {detect_source(job.display_url)}"
-                 + ("  ·  tarayıcı bağlamı alındı" if job.cookies or job.media_url else ""),
-            text_color=MUTED,
-        )
-        self.reset_formats()
-        self.bring_to_front()
-        if self.auto_switch.get() and not from_protocol:
-            self.enqueue_current()
-        else:
-            self.start_format_fetch()
+    def source_of(self, url):
+        return detect_source(str(url or ""))
 
-    def bring_to_front(self):
-        self.deiconify()
-        self.lift()
-        self.attributes("-topmost", True)
-        self.after(400, lambda: self.attributes("-topmost", False))
-        self.focus_force()
+    def enqueue(self, data):
+        return self._core.enqueue(data if isinstance(data, dict) else {})
 
-    def start_format_fetch(self):
-        job = self.current_job()
-        if not job:
-            self.set_status("Önce bir bağlantı girin.", WARN)
-            return
-        self.fetch_btn.configure(state="disabled", text="Getiriliyor…")
-        self.set_status("Kaliteler alınıyor…", WARN)
+    def cancel(self, item_id):
+        self._core.cancel_item(str(item_id))
 
-        def run():
-            try:
-                url, info = jobs.probe(job)
-                job.resolved_url = url
-                if not job.title:
-                    job.title = info.get("title") or ""
-                self.ui_events.put(("formats", (job, build_format_options(info), info.get("title"))))
-            except jobs.JobError as e:
-                self.ui_events.put(("formats_error", str(e)))
+    def dismiss(self, item_id):
+        self._core.dismiss(str(item_id))
 
-        threading.Thread(target=run, daemon=True).start()
+    def reveal(self, item_id):
+        path = self._core.path_of(str(item_id))
+        if path and not str(path).startswith(f"{self._core.cfg['rclone_remote']}:"):
+            reveal_in_explorer(path)
 
-    def apply_formats(self, job, options, title):
-        self.fetch_btn.configure(state="normal", text="Kaliteleri getir")
-        if self.url_entry.get().strip() != job.display_url:
-            return  # kullanıcı bu arada adresi değiştirdi
-        self.context = job
-        self.format_options = options
-        labels = list(options)
-        self.format_combo.configure(values=labels)
-        self.format_combo.set(labels[0])
-        count = len(labels) - 1
-        name = f"“{title[:60]}”  ·  " if title else ""
-        self.set_status(f"{name}{count} kalite seçeneği" if count else f"{name}hazır", OK)
-
-    # --- Kuyruk ---------------------------------------------------------
-    def enqueue_current(self):
-        job = self.current_job()
-        if not job:
-            self.set_status("Önce bir bağlantı girin.", WARN)
-            return
-        spec, merge = self.format_options.get(self.format_combo.get(), (jobs.AUTO_FORMAT, ""))
-        drive = self.target_seg.get() == TARGET_DRIVE
-        if drive and not jobs.rclone_path():
-            self.explain_rclone()
-            return
-        queued = jobs.Job(**{**job.__dict__})
-        queued.format_spec, queued.merge_format = spec, merge
-        queued.target = "drive" if drive else "local"
-
-        self.job_seq += 1
-        job_id = self.job_seq
-        self.queue_empty.grid_forget()
-        cancel = threading.Event()
-        row = QueueRow(
-            self.queue_frame, queued.title or queued.display_url, detect_source(queued.display_url),
-            queued.target, on_cancel=lambda: self.cancel_job(job_id), on_open=open_in_explorer,
-        )
-        row.set_title(queued.title or queued.display_url)
-        row.grid(row=1000 - job_id, column=0, sticky="ew", padx=8, pady=6)
-        self.rows[job_id] = row
-        self.cancel_flags[job_id] = cancel
-        self.work.put((job_id, queued, self.download_folder, cancel))
-        self.view_seg.set("Kuyruk")
-        self.show_view("Kuyruk")
-        self.set_status("Kuyruğa eklendi.", OK)
-
-        self.context = None
-        self.url_entry.delete(0, "end")
-        self.on_url_typed()
-
-    def cancel_job(self, job_id):
-        flag = self.cancel_flags.get(job_id)
-        if flag:
-            flag.set()
-        row = self.rows.get(job_id)
-        if row:
-            row.status.configure(text="İptal ediliyor…", text_color=WARN)
-
-    def worker_loop(self):
-        while True:
-            job_id, job, folder, cancel = self.work.get()
-            if cancel.is_set():
-                self.ui_events.put(("failed", (job_id, "İptal edildi")))
-                continue
-            self.ui_events.put(("progress", (job_id, None, "Başlıyor…")))
-            try:
-                if job.target == "drive":
-                    dest = jobs.stream_to_drive(
-                        job, self.cfg["rclone_remote"], self.cfg["drive_folder"],
-                        on_progress=lambda r, n, j=job_id: self.ui_events.put(
-                            ("progress", (j, r, self.drive_text(r, n)))),
-                        cancel_event=cancel,
-                    )
-                    title = job.title or os.path.basename(dest)
-                    self.ui_events.put(("done", (job_id, dest, title, job, "Drive'a kaydedildi")))
-                else:
-                    info, path = jobs.run_local(job, folder, hook=self.make_hook(job_id, cancel), cancel_event=cancel)
-                    self.ui_events.put(("done", (job_id, path, info.get("title") or job.title, job, "İndirildi")))
-            except jobs.JobError as e:
-                self.ui_events.put(("failed", (job_id, str(e))))
-            except Exception as e:
-                self.ui_events.put(("failed", (job_id, f"Beklenmedik hata: {e}")))
-
-    @staticmethod
-    def drive_text(ratio, note):
-        if ratio is not None:
-            return f"Drive'a aktarılıyor · %{ratio * 100:.0f}" + (f" · {note}" if note else "")
-        return note or "Drive'a aktarılıyor…"
-
-    def make_hook(self, job_id, cancel):
-        def hook(d):
-            if cancel.is_set():
-                raise jobs.JobError("İptal edildi.")
-            if d.get("status") == "downloading":
-                total = d.get("total_bytes") or d.get("total_bytes_estimate")
-                done = d.get("downloaded_bytes") or 0
-                ratio = done / total if total else None
-                speed = format_size(d.get("speed"))
-                eta = d.get("eta")
-                parts = [f"%{ratio * 100:.0f}" if ratio is not None else format_size(done) or "İniyor"]
-                if speed:
-                    parts.append(f"{speed}/sn")
-                if eta:
-                    parts.append(f"{int(eta) // 60}:{int(eta) % 60:02d} kaldı")
-                self.ui_events.put(("progress", (job_id, ratio, "  ·  ".join(parts))))
-            elif d.get("status") == "finished":
-                self.ui_events.put(("progress", (job_id, None, "Birleştiriliyor…")))
-        return hook
-
-    # --- Olay pompası (tüm arayüz güncellemeleri ana thread'de) ----------
-    def pump_events(self):
+    def open_folder(self):
         try:
-            while True:
-                kind, data = self.ui_events.get_nowait()
-                self.handle_event(kind, data)
-        except queue.Empty:
-            pass
-        self.after(80, self.pump_events)
-
-    def handle_event(self, kind, data):
-        if kind == "incoming":
-            if data.get("focusOnly"):
-                self.bring_to_front()
-            else:
-                self.accept_job(jobs.job_from_payload(data), from_protocol=bool(data.get("fromProtocol")))
-        elif kind == "formats":
-            self.apply_formats(*data)
-        elif kind == "formats_error":
-            self.fetch_btn.configure(state="normal", text="Kaliteleri getir")
-            self.set_status(data, ERR)
-        elif kind == "ytdlp_ready":
-            self.ytdlp_label.configure(text=f"yt-dlp {data} indirildi · yeniden açınca devreye girer",
-                                       text_color=OK)
-        elif kind == "status":
-            self.set_status(*data)
-        elif kind == "drive_state":
-            self.apply_drive_state(data)
-        elif kind == "progress":
-            job_id, ratio, text = data
-            row = self.rows.get(job_id)
-            if row and row.winfo_exists():
-                row.set_progress(ratio, text)
-        elif kind == "done":
-            job_id, path, title, job, label = data
-            row = self.rows.get(job_id)
-            if row and row.winfo_exists():
-                row.set_title(title or row.title_label.cget("text"))
-                shown = path if job.target == "drive" else os.path.basename(str(path))
-                row.set_done(path, f"{label}  ·  {shown}")
-            self.add_history(title, path, detect_source(job.display_url), job.target)
-        elif kind == "failed":
-            job_id, text = data
-            row = self.rows.get(job_id)
-            if row and row.winfo_exists():
-                row.set_failed(text)
-
-    # --- Geçmiş ----------------------------------------------------------
-    def add_history(self, title, path, source, target):
-        self.history.insert(0, {
-            "title": title or "Video", "path": str(path), "source": source, "target": target,
-            "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        })
-        del self.history[300:]
-        try:
-            HISTORY_FILE.write_text(json.dumps(self.history, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.startfile(self._core.download_folder)
         except OSError:
             pass
-        self.refresh_history()
 
-    def refresh_history(self):
-        for child in self.history_frame.winfo_children():
-            child.destroy()
-        if not self.history:
-            ctk.CTkLabel(self.history_frame, text="Henüz indirme yok.", font=font(13), text_color=FAINT).grid(
-                row=0, column=0, pady=40)
+    def choose_folder(self):
+        import webview
+        result = self._core.window.create_file_dialog(webview.FileDialog.FOLDER,
+                                                      directory=self._core.download_folder)
+        if result:
+            self._core.set_folder(result[0])
+        return self._core.download_folder
+
+    def set_target(self, target):
+        self._core.set_target(str(target))
+
+    def set_auto(self, value):
+        self._core.set_auto(bool(value))
+
+    def connect_drive(self):
+        self._core.connect_drive()
+
+    def start_drag(self):
+        """Başlık çubuğuna basıldı: sol tuş bırakılana kadar pencereyi imleçle taşı.
+
+        WebView2 fareyi yakaladığı için Windows'un kendi taşıma döngüsü (WM_NCLBUTTONDOWN) başlamıyor;
+        imleç konumu saniyede ~120 kez okunup pencere elle kaydırılır."""
+        hwnd = own_window(APP_NAME)
+        if not hwnd or os.name != "nt" or self._dragging:
             return
-        for i, item in enumerate(self.history[:100]):
-            row = ctk.CTkFrame(self.history_frame, fg_color=SURFACE, corner_radius=10)
-            row.grid(row=i, column=0, sticky="ew", padx=8, pady=3)
-            row.grid_columnconfigure(0, weight=1)
-            title = item.get("title", "Video")
-            ctk.CTkLabel(row, text=title if len(title) < 90 else title[:87] + "…", font=font(13, "bold"),
-                         text_color=TEXT, anchor="w").grid(row=0, column=0, sticky="ew", padx=14, pady=(8, 0))
-            where = "☁ Drive" if item.get("target") == "drive" else "⤓ Bilgisayar"
-            meta = f"{item.get('date', '')}  ·  {item.get('source', '')}  ·  {where}"
-            ctk.CTkLabel(row, text=meta, font=font(11), text_color=FAINT, anchor="w").grid(
-                row=1, column=0, sticky="ew", padx=14, pady=(0, 8))
-            if item.get("target") != "drive":
-                ctk.CTkButton(row, text="Göster", width=70, height=28, corner_radius=8, fg_color="transparent",
-                              hover_color=SURFACE_2, text_color=MUTED, font=font(12),
-                              command=lambda p=item.get("path"): open_in_explorer(p)).grid(
-                    row=0, column=1, rowspan=2, padx=10)
+        self._dragging = True
+        threading.Thread(target=self._drag_loop, args=(hwnd,), daemon=True).start()
+
+    def _drag_loop(self, hwnd):
+        user32 = ctypes.windll.user32
+        h = ctypes.c_void_p(hwnd)
+        try:
+            cursor, rect = ctypes.wintypes.POINT(), ctypes.wintypes.RECT()
+            user32.GetCursorPos(ctypes.byref(cursor))
+            user32.GetWindowRect(h, ctypes.byref(rect))
+            width, height = rect.right - rect.left, rect.bottom - rect.top
+            if self._maximized and self._restore_rect:
+                # Kaplanmış pencere sürüklenince eski boyutuna döner; imleç başlıkta aynı oranda kalır.
+                l, t, r, b = self._restore_rect
+                ratio = (cursor.x - rect.left) / max(width, 1)
+                width, height = r - l, b - t
+                rect.left, rect.top = int(cursor.x - width * ratio), cursor.y - 18
+                user32.SetWindowPos(h, 0, rect.left, rect.top, width, height, 0x0014)
+                self._maximized = False
+            dx, dy = cursor.x - rect.left, cursor.y - rect.top
+            last = (cursor.x, cursor.y)
+            while user32.GetAsyncKeyState(0x01) & 0x8000:
+                user32.GetCursorPos(ctypes.byref(cursor))
+                if (cursor.x, cursor.y) != last:
+                    last = (cursor.x, cursor.y)
+                    user32.SetWindowPos(h, 0, cursor.x - dx, cursor.y - dy, 0, 0, 0x0015)  # NOSIZE|NOZORDER|NOACTIVATE
+                time.sleep(1 / 120)
+        finally:
+            self._dragging = False
+
+    def minimize(self):
+        self._core.window.minimize()
+
+    def toggle_maximize(self):
+        """Çerçevesiz pencere sistemin 'ekranı kapla'sıyla görev çubuğunu örter; çalışma alanına elle sığdır."""
+        hwnd = own_window(APP_NAME)
+        if not hwnd or os.name != "nt":
+            return self._maximized
+        user32 = ctypes.windll.user32
+        h = ctypes.c_void_p(hwnd)
+        if self._maximized and self._restore_rect:
+            l, t, r, b = self._restore_rect
+            user32.SetWindowPos(h, 0, l, t, r - l, b - t, 0x0014)  # NOZORDER|NOACTIVATE
+            self._maximized = False
+            return False
+        rect = ctypes.wintypes.RECT()
+        user32.GetWindowRect(h, ctypes.byref(rect))
+        self._restore_rect = (rect.left, rect.top, rect.right, rect.bottom)
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", ctypes.wintypes.RECT),
+                        ("rcWork", ctypes.wintypes.RECT), ("dwFlags", ctypes.c_ulong)]
+
+        monitor = user32.MonitorFromWindow(h, 2)  # MONITOR_DEFAULTTONEAREST
+        info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        user32.GetMonitorInfoW(ctypes.c_void_p(monitor), ctypes.byref(info))
+        w = info.rcWork
+        user32.SetWindowPos(h, 0, w.left, w.top, w.right - w.left, w.bottom - w.top, 0x0014)
+        self._maximized = True
+        return True
+
+    def close(self):
+        self._core.window.destroy()
+
+
+def own_window(title):
+    """Bu sürece ait, verilen başlıklı üst düzey pencere (aynı adlı başka uygulama penceresi değil)."""
+    user32 = ctypes.windll.user32
+    pid, found = os.getpid(), []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def visit(hwnd, _):
+        owner = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(owner))
+        if owner.value == pid:
+            buffer = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(ctypes.c_void_p(hwnd), buffer, 256)
+            if buffer.value == title:
+                found.append(hwnd)
+                return False
+        return True
+
+    user32.EnumWindows(proc(visit), 0)
+    return found[0] if found else 0
+
+
+def style_window(title):
+    """Çerçevesiz pencereye Windows'un kenardan boyutlandırma, yuvarlak köşe ve koyu temasını ver."""
+    if os.name != "nt":
+        return
+    user32, dwm = ctypes.windll.user32, ctypes.windll.dwmapi
+    hwnd = 0
+    for _ in range(50):
+        hwnd = own_window(title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    if not hwnd:
+        return
+    hwnd = ctypes.c_void_p(hwnd)
+    style = user32.GetWindowLongW(hwnd, -16)
+    user32.SetWindowLongW(hwnd, -16, style | 0x00040000 | 0x00020000 | 0x00010000)  # THICKFRAME|MIN|MAX
+    user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)  # FRAMECHANGED|NOMOVE|NOSIZE|NOZORDER
+    for attr, value in ((20, 1), (33, 2)):  # koyu mod, yuvarlak köşe
+        v = ctypes.c_int(value)
+        dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4)
 
 
 def run_ytdlp_worker(args):
-    """Paketlenmiş exe içinde yt-dlp'yi alt süreç olarak çalıştırır (Drive akışı için)."""
+    """Paketlenmiş exe içinde yt-dlp'yi alt süreç olarak çalıştırır (Drive akışı, güncelleyici)."""
     if sys.stdout is None:
         sys.stdout = io.TextIOWrapper(os.fdopen(1, "wb", buffering=0), encoding="utf-8", write_through=True)
     if sys.stderr is None:
@@ -821,9 +754,21 @@ def main():
     if bridge.forward_to_running({"pageUrl": url, "fromProtocol": True} if url else {}, cfg["token"]):
         return
     jobs.cleanup_stale_cookie_files()
-    ctk.set_appearance_mode("dark")
-    app = VideoIndiriciApp(cfg, url)
-    app.mainloop()
+
+    import webview
+
+    core = Core(cfg)
+    if url:
+        core.on_bridge_job({"pageUrl": url, "fromProtocol": True})
+    window = webview.create_window(
+        APP_NAME, url=str(RES_DIR / "ui" / "index.html"), js_api=Api(core),
+        width=1160, height=760, min_size=(920, 620), frameless=True, easy_drag=False,
+        background_color="#0E1216", text_select=False,
+    )
+    core.window = window
+    window.events.shown += lambda: threading.Thread(target=style_window, args=(APP_NAME,), daemon=True).start()
+    window.events.closing += core.shutdown
+    webview.start(private_mode=True)
 
 
 if __name__ == "__main__":

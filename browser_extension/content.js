@@ -1,4 +1,4 @@
-// Video İndirici — sayfa içi: videonun üstünde beliren "İndir" düğmesi.
+// Video İndirici — sayfa içi: videonun üstünde beliren "İndir" düğmesi ve ad penceresi.
 (() => {
   if (window.__videoIndiriciV2) return;
   window.__videoIndiriciV2 = true;
@@ -6,14 +6,17 @@
   const MIN_W = 200;
   const MIN_H = 120;
   const HIDE_DELAY = 900;
+  const ACCENT = "#F28C38";
 
   let host = null;
-  let button = null;
-  let label = null;
+  let ui = null; // { wrap, button, label, panel, input, hint, send, cancel }
   let currentVideo = null;
   let hideTimer = null;
   let busy = false;
+  let panelOpen = false;
   let rafPending = false;
+  let suggestion = { name: "", series: false };
+  const loadStarts = new WeakMap();
 
   const ICON_DOWN = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>';
   const ICON_OK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -23,41 +26,73 @@
     :host { all: initial; }
     .wrap {
       position: fixed; z-index: 2147483647; top: 0; left: 0;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
       opacity: 0; transform: translateY(-4px) scale(.98);
       transition: opacity .16s ease, transform .16s ease;
       pointer-events: none;
+      font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     }
     .wrap.show { opacity: 1; transform: none; pointer-events: auto; }
-    button {
+    .pill {
       display: inline-flex; align-items: center; gap: 8px;
       height: 34px; padding: 0 14px 0 6px; border-radius: 999px;
       border: 1px solid rgba(255,255,255,.16);
-      background: rgba(17,18,20,.72);
-      backdrop-filter: blur(14px) saturate(160%);
-      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      background: rgba(16,19,23,.70);
+      backdrop-filter: blur(16px) saturate(170%);
+      -webkit-backdrop-filter: blur(16px) saturate(170%);
       color: #fff; cursor: pointer; white-space: nowrap;
-      font: 600 13px/1 "Segoe UI", system-ui, -apple-system, sans-serif;
-      letter-spacing: .1px;
-      box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+      font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      box-shadow: 0 10px 28px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.08);
       transition: background .15s ease, border-color .15s ease, transform .1s ease;
     }
-    button:hover { background: rgba(26,28,32,.86); border-color: rgba(255,90,54,.7); }
-    button:active { transform: scale(.97); }
+    .pill:hover { background: rgba(24,28,33,.86); border-color: ${ACCENT}; }
+    .pill:active { transform: scale(.97); }
     .dot {
       width: 24px; height: 24px; border-radius: 50%;
-      display: grid; place-items: center;
-      background: #FF5A36; color: #fff;
+      display: grid; place-items: center; background: ${ACCENT}; color: #1d1006;
       transition: background .2s ease;
     }
-    .ok .dot { background: #2FB879; }
-    .err .dot { background: #E5484D; }
+    .ok .dot { background: #4FD18B; }
+    .err .dot { background: #F06464; color: #fff; }
     .busy .dot svg { display: none; }
     .busy .dot::after {
       content: ""; width: 12px; height: 12px; border-radius: 50%;
-      border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;
+      border: 2px solid rgba(29,16,6,.3); border-top-color: #1d1006;
       animation: spin .7s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    .panel {
+      display: none; width: 330px; padding: 14px; border-radius: 16px;
+      background: rgba(16,19,23,.86);
+      backdrop-filter: blur(22px) saturate(170%);
+      -webkit-backdrop-filter: blur(22px) saturate(170%);
+      border: 1px solid rgba(255,255,255,.12);
+      box-shadow: 0 18px 50px rgba(0,0,0,.45);
+      color: #F4F1EC;
+    }
+    .panel.open { display: block; animation: rise .16s ease; }
+    @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
+    .panel p { margin: 0 0 8px; color: rgba(244,241,236,.66); font-size: 12.5px; }
+    .panel input {
+      box-sizing: border-box; width: 100%; height: 38px; padding: 0 12px;
+      border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.35); color: #fff; outline: none;
+      font: 14px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    }
+    .panel input:focus { border-color: ${ACCENT}; box-shadow: 0 0 0 3px rgba(242,140,56,.22); }
+    .panel .hint { margin-top: 7px; font-size: 12px; color: rgba(244,241,236,.55); min-height: 16px; }
+    .panel .hint.series { color: #F7B27A; }
+    .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .row button {
+      height: 32px; padding: 0 14px; border-radius: 9px; cursor: pointer;
+      font: 600 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    }
+    .ghost { background: transparent; color: rgba(244,241,236,.75); border: 1px solid rgba(255,255,255,.14); }
+    .ghost:hover { background: rgba(255,255,255,.06); }
+    .primary { background: ${ACCENT}; color: #1d1006; border: 0; }
+    .primary:hover { filter: brightness(1.06); }
+    button:focus-visible { outline: 2px solid ${ACCENT}; outline-offset: 2px; }
   `;
 
   function ensureHost() {
@@ -65,51 +100,67 @@
     host = document.createElement("video-indirici-ui");
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>${STYLE}</style>
-      <div class="wrap"><button type="button" aria-label="Video İndirici ile indir">
-        <span class="dot">${ICON_DOWN}</span><span class="label">İndir</span>
-      </button></div>`;
-    button = root.querySelector("button");
-    label = root.querySelector(".label");
-    const wrap = root.querySelector(".wrap");
-    button.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-    button.addEventListener("mouseleave", scheduleHide);
-    button.addEventListener("click", onClick, true);
-    host._wrap = wrap;
+      <div class="wrap">
+        <button type="button" class="pill" aria-label="Video İndirici ile indir">
+          <span class="dot">${ICON_DOWN}</span><span class="label">İndir</span>
+        </button>
+        <div class="panel" role="dialog" aria-label="Dosya adı">
+          <p>Dosya adı</p>
+          <input type="text" spellcheck="false" autocomplete="off" maxlength="180">
+          <div class="hint"></div>
+          <div class="row"><button type="button" class="ghost">Vazgeç</button><button type="button" class="primary">İndir</button></div>
+        </div>
+      </div>`;
+    ui = {
+      wrap: root.querySelector(".wrap"),
+      button: root.querySelector(".pill"),
+      label: root.querySelector(".label"),
+      panel: root.querySelector(".panel"),
+      input: root.querySelector("input"),
+      hint: root.querySelector(".hint"),
+      send: root.querySelector(".primary"),
+      cancel: root.querySelector(".ghost"),
+    };
+    ui.wrap.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+    ui.wrap.addEventListener("mouseleave", scheduleHide);
+    ui.button.addEventListener("click", onPillClick, true);
+    ui.send.addEventListener("click", (e) => { e.stopPropagation(); submit(); }, true);
+    ui.cancel.addEventListener("click", (e) => { e.stopPropagation(); closePanel(); }, true);
+    // Panel içindeki tıklamalar oynatıcıyı duraklatmasın.
+    ui.panel.addEventListener("mousedown", (e) => e.stopPropagation(), true);
     document.documentElement.appendChild(host);
   }
 
   function setState(state, text) {
-    button.classList.remove("ok", "err", "busy");
-    if (state) button.classList.add(state);
-    const dot = button.querySelector(".dot");
-    dot.innerHTML = state === "ok" ? ICON_OK : state === "err" ? ICON_ERR : ICON_DOWN;
-    label.textContent = text;
+    ui.button.classList.remove("ok", "err", "busy");
+    if (state) ui.button.classList.add(state);
+    ui.button.querySelector(".dot").innerHTML = state === "ok" ? ICON_OK : state === "err" ? ICON_ERR : ICON_DOWN;
+    ui.label.textContent = text;
   }
 
   function place(video) {
     const r = video.getBoundingClientRect();
-    const wrap = host._wrap;
     const top = Math.max(8, r.top + 12);
     const right = Math.min(window.innerWidth - 8, r.right - 12);
-    wrap.style.top = `${top}px`;
-    wrap.style.left = `${right}px`;
-    wrap.style.translate = "-100% 0";
+    ui.wrap.style.top = `${top}px`;
+    ui.wrap.style.left = `${right}px`;
+    ui.wrap.style.translate = "-100% 0";
   }
 
   function show(video) {
     ensureHost();
     clearTimeout(hideTimer);
-    if (currentVideo !== video && !busy) setState(null, "İndir");
-    currentVideo = video;
-    place(video);
-    host._wrap.classList.add("show");
+    if (currentVideo !== video && !busy && !panelOpen) setState(null, "İndir");
+    if (!panelOpen) currentVideo = video;
+    place(currentVideo);
+    ui.wrap.classList.add("show");
   }
 
   function scheduleHide() {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      if (busy || !host) return;
-      host._wrap.classList.remove("show");
+      if (busy || panelOpen || !host) return;
+      ui.wrap.classList.remove("show");
       currentVideo = null;
     }, HIDE_DELAY);
   }
@@ -133,18 +184,88 @@
     const { clientX, clientY } = event;
     requestAnimationFrame(() => {
       rafPending = false;
+      if (panelOpen) return;
       const video = videoAt(clientX, clientY);
       if (video) show(video);
       else if (currentVideo) scheduleHide();
     });
   }, { passive: true, capture: true });
 
-  window.addEventListener("scroll", () => currentVideo && place(currentVideo), { passive: true, capture: true });
-  window.addEventListener("resize", () => currentVideo && place(currentVideo), { passive: true });
+  window.addEventListener("scroll", () => currentVideo && ui && place(currentVideo), { passive: true, capture: true });
+  window.addEventListener("resize", () => currentVideo && ui && place(currentVideo), { passive: true });
 
-  async function onClick(event) {
+  // Ad yazılırken tuşlar sayfadaki oynatıcıya (YouTube'da k, f, boşluk…) gitmesin. Varsayılan
+  // eylem engellenmediği için yazı alana girer; yalnız sayfanın dinleyicileri tetiklenmez.
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    window.addEventListener(type, (event) => {
+      if (!panelOpen) return;
+      event.stopImmediatePropagation();
+      if (type !== "keydown") return;
+      if (event.key === "Enter") { event.preventDefault(); submit(); }
+      if (event.key === "Escape") { event.preventDefault(); closePanel(); }
+    }, true);
+  }
+
+  // Panel dışına tıklanınca kapat.
+  document.addEventListener("mousedown", (event) => {
+    if (panelOpen && event.target !== host) closePanel();
+  }, true);
+
+  async function onPillClick(event) {
     event.preventDefault();
     event.stopPropagation();
+    if (busy || !currentVideo) return;
+    if (panelOpen) { submit(); return; }
+    suggestion = { name: document.title || "", series: false };
+    try {
+      suggestion = (await chrome.runtime.sendMessage({ type: "SUGGEST_NAME" })) || suggestion;
+    } catch {
+      // eklenti yeniden yüklendiyse sayfa başlığıyla devam
+    }
+    if (event.shiftKey) {
+      send(suggestion.series ? suggestion.name : "");
+      return;
+    }
+    openPanel(suggestion);
+  }
+
+  function openPanel(suggestion) {
+    panelOpen = true;
+    clearTimeout(hideTimer);
+    ui.input.value = suggestion.name || "";
+    ui.hint.textContent = suggestion.series
+      ? "Aynı seriden: numarayı bir artırdım."
+      : "Enter ile hemen indirmeye başlar. Shift ile tıklarsan sormadan gönderir.";
+    ui.hint.classList.toggle("series", Boolean(suggestion.series));
+    ui.panel.classList.add("open");
+    ui.input.focus({ preventScroll: true });
+    ui.input.select();
+  }
+
+  function closePanel() {
+    panelOpen = false;
+    if (ui) ui.panel.classList.remove("open");
+    scheduleHide();
+  }
+
+  function submit() {
+    if (!panelOpen) return;
+    const typed = ui.input.value.trim();
+    panelOpen = false;
+    ui.panel.classList.remove("open");
+    // Öneriye dokunulmadıysa ve seri önerisi değilse ad gönderilmez: uygulama videonun kendi
+    // başlığını kullanır (YouTube'da "… - YouTube" gibi sekme ekleri dosya adına girmesin).
+    const untouched = typed === (suggestion.name || "").trim();
+    send(untouched && !suggestion.series ? "" : typed, untouched ? typed : "");
+  }
+
+  function posterOf(video) {
+    const og = document.querySelector("meta[property='og:image']")?.content || "";
+    const candidate = video?.poster || og;
+    return /^https?:/.test(candidate) ? candidate : "";
+  }
+
+  async function send(fileName, suggested = "") {
     if (busy || !currentVideo) return;
     busy = true;
     setState("busy", "Gönderiliyor…");
@@ -155,6 +276,11 @@
         type: "SEND_FROM_PAGE",
         frameUrl: location.href,
         title: document.title,
+        fileName,
+        suggested,
+        startNow: true,
+        resetAt: loadStarts.get(currentVideo) || 0,
+        poster: posterOf(currentVideo),
         videoSrc: src.startsWith("blob:") ? "" : src,
       });
     } catch {
@@ -206,6 +332,12 @@
 
   reportPageMedia();
   document.addEventListener("play", reportPageMedia, true);
+
+  // Her <video> öğesinin en son kaynak yüklemeye başladığı an (bölüm değişimi). Tıklamada yalnız
+  // tıklanan videonunki gönderilir; sayfadaki reklam ya da önizleme videoları karışmaz.
+  document.addEventListener("loadstart", (event) => {
+    if (event.target?.tagName === "VIDEO") loadStarts.set(event.target, Date.now());
+  }, true);
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "PING_VIDEO_INDIRICI") {
