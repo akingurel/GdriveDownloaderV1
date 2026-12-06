@@ -1,0 +1,160 @@
+import os
+import unittest
+from unittest import mock
+
+import jobs
+
+
+class PickTests(unittest.TestCase):
+    def test_specific_site_page_first_then_media(self):
+        job = jobs.Job(page_url="https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                       media_url="https://rr1.googlevideo.com/videoplayback?x=1")
+        self.assertEqual(jobs.candidate_urls(job), [job.page_url, job.media_url])
+
+    def test_unknown_site_media_first(self):
+        job = jobs.Job(page_url="https://ornek-site.test/izle", media_url="https://cdn.ornek.test/a.m3u8")
+        self.assertEqual(jobs.candidate_urls(job), [job.media_url, job.page_url])
+
+    def test_resolved_url_tried_first(self):
+        job = jobs.Job(page_url="https://ornek-site.test/izle", media_url="https://cdn.ornek.test/a.m3u8",
+                       resolved_url="https://ornek-site.test/izle")
+        self.assertEqual(jobs.candidate_urls(job), [job.page_url, job.media_url])
+
+    def test_no_media_uses_page(self):
+        job = jobs.Job(page_url="https://ornek-site.test/izle")
+        self.assertEqual(jobs.candidate_urls(job), [job.page_url])
+
+    def test_failed_specific_extractor_falls_back_to_media(self):
+        job = jobs.Job(page_url="https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                       media_url="https://cdn.ornek.test/a.mp4")
+        tried = []
+
+        class FakeYDL:
+            def __init__(self, opts):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def extract_info(self, url, download):
+                tried.append(url)
+                if "youtube" in url:
+                    raise Exception("ERROR: Sign in to confirm")
+                return {"title": "t", "ext": "mp4"}
+
+        with mock.patch.object(jobs.yt_dlp, "YoutubeDL", FakeYDL):
+            url, info = jobs.probe(job)
+        self.assertEqual(url, job.media_url)
+        self.assertEqual(tried, [job.page_url, job.media_url])
+
+
+class CookieAndOptsTests(unittest.TestCase):
+    def test_cookie_file_format(self):
+        path = jobs.write_cookie_file([
+            {"name": "ad", "value": "deger", "domain": ".ornek.com", "path": "/", "secure": True,
+             "expirationDate": 1999999999.5},
+            {"name": "h", "value": "1", "domain": "www.ornek.com", "hostOnly": True},
+        ])
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        finally:
+            os.remove(path)
+        self.assertIn(".ornek.com\tTRUE\t/\tTRUE\t1999999999\tad\tdeger", lines)
+        self.assertIn("www.ornek.com\tFALSE\t/\tFALSE\t0\th\t1", lines)
+
+    def test_empty_cookies(self):
+        self.assertIsNone(jobs.write_cookie_file([]))
+
+    def test_build_opts_headers_and_cleanup(self):
+        job = jobs.Job(page_url="https://a.test", referer="https://a.test/p", user_agent="UA",
+                       cookies=[{"name": "a", "value": "b", "domain": ".a.test"}])
+        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp")
+        self.assertEqual(opts["http_headers"]["Referer"], "https://a.test/p")
+        self.assertEqual(opts["http_headers"]["User-Agent"], "UA")
+        self.assertTrue(os.path.exists(opts["cookiefile"]))
+        cleanup()
+        self.assertFalse(os.path.exists(opts["cookiefile"]))
+
+
+    def test_media_url_named_after_tab_title(self):
+        job = jobs.Job(page_url="https://a.test/izle", media_url="https://cdn.a.test/index.m3u8",
+                       title="Güzel: Film 100%")
+        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp", url=job.media_url)
+        cleanup()
+        self.assertTrue(opts["outtmpl"].endswith("Güzel_ Film 100%%.%(ext)s"))
+        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp", url=job.page_url)
+        cleanup()
+        self.assertTrue(opts["outtmpl"].endswith("%(title).180B.%(ext)s"))
+
+
+    def test_media_referer_used_only_for_media_url(self):
+        job = jobs.Job(page_url="https://site.test/izle", media_url="https://cdn.test/a.m3u8",
+                       referer="https://site.test/izle", media_referer="https://player.test/embed/1")
+        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp", url=job.media_url)
+        cleanup()
+        self.assertEqual(opts["http_headers"]["Referer"], "https://player.test/embed/1")
+        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp", url=job.page_url)
+        cleanup()
+        self.assertEqual(opts["http_headers"]["Referer"], "https://site.test/izle")
+
+    def test_payload_carries_media_referer(self):
+        job = jobs.job_from_payload({"pageUrl": "https://a.test", "mediaReferer": "https://b.test/"})
+        self.assertEqual(job.media_referer, "https://b.test/")
+
+    def test_cancel_stops_before_next_candidate(self):
+        import threading
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(jobs.JobError):
+            jobs.run_local(jobs.Job(page_url="https://a.test"), "C:/tmp", cancel_event=cancel)
+
+
+    def test_prefer_media_puts_selected_stream_first(self):
+        job = jobs.Job(page_url="https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                       media_url="https://cdn.test/secilen.m3u8", prefer_media=True)
+        self.assertEqual(jobs.candidate_urls(job)[0], job.media_url)
+
+    def test_first_entry_of_playlist(self):
+        info = {"_type": "playlist", "entries": [None, {"title": "ilk", "ext": "mp4"}, {"title": "iki"}]}
+        self.assertEqual(jobs.first_entry(info)["title"], "ilk")
+        self.assertIsNone(jobs.first_entry({"_type": "playlist", "entries": []}))
+        self.assertEqual(jobs.first_entry({"title": "tek"})["title"], "tek")
+
+
+class DriveTests(unittest.TestCase):
+    def test_unique_drive_name_never_overwrites(self):
+        listing = mock.Mock(returncode=0, stdout="\n".join(["Film.mkv", "Film (2).mkv", "Baska.ts"]))
+        with mock.patch.object(jobs, "_run", return_value=listing):
+            self.assertEqual(jobs.unique_drive_name("rclone", "gdrive", "VI", "Film.mkv"), "Film (3).mkv")
+            self.assertEqual(jobs.unique_drive_name("rclone", "gdrive", "VI", "Yeni.mkv"), "Yeni.mkv")
+
+    def test_safe_name(self):
+        self.assertEqual(jobs.safe_name('a/b:c?', "mkv"), "a_b_c_.mkv")
+        self.assertEqual(jobs.safe_name("", "mp4"), "video.mp4")
+
+    def test_drive_file_id(self):
+        self.assertEqual(jobs.drive_file_id("https://drive.google.com/file/d/1AbCdEfGhIjK/view?usp=sharing"),
+                         "1AbCdEfGhIjK")
+        self.assertEqual(jobs.drive_file_id("https://drive.google.com/open?id=1AbCdEfGhIjK"), "1AbCdEfGhIjK")
+        self.assertIsNone(jobs.drive_file_id("https://youtube.com/watch?v=x"))
+
+    def test_missing_rclone_gives_turkish_error(self):
+        with mock.patch.object(jobs, "rclone_path", return_value=None):
+            with self.assertRaises(jobs.JobError) as ctx:
+                jobs.stream_to_drive(jobs.Job(page_url="https://a.test"), "gdrive", "VideoIndirici")
+        self.assertIn("rclone", str(ctx.exception))
+
+    def test_parse_progress(self):
+        self.assertEqual(jobs.parse_progress("[download]  42.5% of 10MiB", None)[0], 0.425)
+        ratio, note = jobs.parse_progress("frame=1 size=  2048KiB time=00:00:30.00 bitrate=1", 60)
+        self.assertAlmostEqual(ratio, 0.5)
+        self.assertIn("2048", note)
+        self.assertEqual(jobs.parse_progress("baska satir", 60), (None, None))
+
+
+if __name__ == "__main__":
+    unittest.main()

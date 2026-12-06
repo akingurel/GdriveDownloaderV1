@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <title>Video İndirici</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="icons/32.png" alt="" width="28" height="28">
+        <div>
+          <h1>Video İndirici</h1>
+          <p id="host" class="host"></p>
+        </div>
+      </div>
+      <span id="app-status" class="pill">Kontrol ediliyor…</span>
+    </header>
+
+    <button id="send-page" class="primary" disabled>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>
+      <span>Bu sayfadaki videoyu indir</span>
+    </button>
+    <p id="feedback" class="feedback"></p>
+
+    <section>
+      <div class="section-head">
+        <h2>Yakalanan medya</h2>
+        <span id="count" class="count"></span>
+      </div>
+      <div id="media-list" class="list"></div>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -2,6 +2,35 @@ import sys
 import subprocess
 import os
 import time
+from urllib.parse import urlparse
+
+SUPPORTED_SOURCES = {
+    "drive.google.com": "Google Drive",
+    "docs.google.com": "Google Drive",
+    "youtube.com": "YouTube",
+    "youtu.be": "YouTube",
+    "m.youtube.com": "YouTube",
+    "facebook.com": "Facebook",
+    "fb.watch": "Facebook",
+    "m.facebook.com": "Facebook",
+    "web.facebook.com": "Facebook",
+}
+
+
+def detect_source(url):
+    try:
+        host = urlparse(url).netloc.lower()
+    except ValueError:
+        return "Bilinmeyen"
+
+    if host.startswith("www."):
+        host = host[4:]
+
+    for domain, source in SUPPORTED_SOURCES.items():
+        if host == domain or host.endswith(f".{domain}"):
+            return source
+
+    return "Diğer yt-dlp destekli site"
 
 def install_yt_dlp():
     try:
@@ -24,7 +53,7 @@ def main():
     os.system('cls' if os.name == 'nt' else 'clear')
 
     print("##########################################################")
-    print("#      Video İndirici (Korumalı İçerik)                  #")
+    print("#      Video İndirici                                    #")
     print("##########################################################")
     print("")
     
@@ -33,19 +62,27 @@ def main():
     print("    Eğer yoksa, en iyi tek dosya kalitesi indirilecektir.")
     print("")
 
-    url = input("Lütfen Video Bağlantısını yapıştırın: ").strip()
+    print("Desteklenen kaynaklar: Google Drive, YouTube, Facebook ve yt-dlp uyumlu siteler")
+    print("")
+
+    url = input("Lütfen video bağlantısını yapıştırın: ").strip()
 
     if not url:
         print("Hata: Bağlantı girilmedi.")
         return
 
+    source = detect_source(url)
+    print(f"\nAlgılanan kaynak: {source}")
+
     user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
     ydl_opts = {
-        'format': 'bestvideo+bestaudio/best',
+        'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+        'merge_output_format': 'mp4',
         'outtmpl': '%(title)s.%(ext)s',
         'user_agent': user_agent,
         'noplaylist': True,
+        'windowsfilenames': True,
     }
 
     print("\nİndirme uyumluluk kontrolü yapılıyor...\n")

@@ -1,93 +1,68 @@
-# Video İndirici (GUI) 🎥
+# Video İndirici
 
-"Yalnızca Görüntülenen" (View-Only / İndirme Kısıtlamalı) videoları yüksek kalitede indirmek için geliştirilmiş modern bir masaüstü uygulaması.
+Tarayıcıda oynayan videoyu tek tıkla bilgisayarına ya da diske hiç yazmadan Google Drive'ına alan masaüstü uygulaması ve Chrome/Edge eklentisi. IDM'deki gibi çalışır: eklenti videoyu ağ trafiğinden yakalar, videonun üstünde **İndir** düğmesi gösterir, uygulama kuyruğa alıp indirir.
 
-![Python](https://img.shields.io/badge/Python-3.x-blue.svg)
+![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)
 ![GUI](https://img.shields.io/badge/GUI-CustomTkinter-green.svg)
 ![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-## 🌟 Özellikler
+## Özellikler
 
-*   **📺 Modern Arayüz**: `CustomTkinter` ile hazırlanmış, karanlık mod destekli şık ve kullanıcı dostu arayüz.
-*   **🔓 Kısıtlamaları Aşın**: İndirme izni kapalı olan "salt okunur" videoları kolayca indirin.
-*   **⚡ Otomatik Kurulum**: Gerekli olan `yt-dlp` kütüphanesini sisteminizde yoksa otomatik kurar ve yapılandırır.
-*   **💎 En İyi Kalite**: Videoları mümkün olan en yüksek çözünürlükte (1080p+) indirir ve birleştirir.
-*   **📜 İndirme Geçmişi**: İndirdiğiniz videoları ve kayıt yerlerini uygulama içinde liste halinde görün.
-*   **📦 Taşınabilir EXE**: Kurulum gerektirmeyen tek bir `.exe` dosyası olarak çalışabilir.
+- **Her sitede yakalama**: HLS (`.m3u8`), DASH (`.mpd`) ve doğrudan video dosyaları içerik türüne göre yakalanır; segment parçaları ve küçük önizlemeler elenir. Gömülü (iframe) oynatıcılar da dahil.
+- **Video üstü düğme**: Fareyle videonun üstüne gelince sağ üst köşede beliren **İndir** düğmesi.
+- **Tarayıcı bağlamı**: Referer, tarayıcı kimliği ve ilgili çerezler uygulamaya gider; korumalı CDN'ler 403 vermez. Çerezler diske yalnız iş süresince geçici dosya olarak yazılır, geçmişe kaydedilmez.
+- **Akıllı adres seçimi**: YouTube, X, Instagram, Vimeo gibi `yt-dlp`'nin tanıdığı sitelerde sayfa adresiyle (en iyi kalite, tam format listesi), tanımadığı sitelerde yakalanan akışla indirir; biri başarısız olursa diğerine geçer.
+- **Kuyruk**: Tek pencere; eklentiden gelen işler aynı pencereye düşer, indirmeler sırayla yürür, arayüz kilitlenmez.
+- **Doğrudan Google Drive'a**: `yt-dlp → rclone` akışıyla video diske yazılmadan Drive'a yüklenir. Kaynak zaten bir Drive bağlantısıysa dosya Drive içinde kopyalanır, hiç veri inmez.
 
-## 🚀 Kurulum ve Kullanım
+## Kurulum
 
-### Seçenek 1: Hazır EXE Kullanımı (Önerilen)
-`Releases` kısmından en son sürümü indirin ve uygulamanın `.exe` dosyasını çalıştırın. Python kurmanıza gerek yoktur.
+### 1. Uygulama
 
-### Seçenek 2: Kaynak Koddan Çalıştırma
-1.  Bu depoyu klonlayın:
-    ```bash
-    git clone https://github.com/KULLANICI_ADINIZ/REPO_ADINIZ.git
-    cd REPO_ADINIZ
-    ```
-2.  Gerekli kütüphaneleri yükleyin:
-    ```bash
-    pip install customtkinter yt-dlp packaging pyinstaller
-    ```
-3.  Uygulamayı başlatın:
-    ```bash
-    python gdrive_gui.py
-    ```
+Hazır exe: `dist\VideoIndirici.exe`. Kaynaktan çalıştırmak için:
 
-## ⚠️ FFmpeg Notu
-1080p ve üzeri yüksek çözünürlükleri ses ile birleştirmek için **FFmpeg** sisteminizde yüklü olmalıdır. Yüklü değilse uygulama çalışmaya devam eder ancak maksimum 720p (veya ses/video birleşimi gerektirmeyen en iyi formatı) indirir.
+```powershell
+pip install customtkinter yt-dlp pyinstaller
+python gdrive_gui.py
+```
 
-## 🤝 Katkıda Bulunma
-Katkılarınızı bekliyoruz! Hata bildirimleri (issue) açabilir veya Pull Request gönderebilirsiniz.
+Exe üretmek için: `python -m PyInstaller GDriveIndirici.spec`
 
-## 📝 Lisans
-Bu proje MIT Lisansı altında lisanslanmıştır.
+Yüksek çözünürlüklerde görüntü ve sesi birleştirmek ve HLS/DASH akışları için **FFmpeg** gerekir (`winget install Gyan.FFmpeg`).
 
----
+### 2. Protokol kaydı
 
-# Video Downloader (GUI) 🎥 [English]
+`install_protocol.bat` dosyasını çalıştırın. Bu, uygulama kapalıyken eklentinin onu açabilmesi için `videoindirici://` protokolünü kaydeder. Exe'nin yeri değişirse yeniden çalıştırın.
 
-A modern desktop application developed to download "View-Only" (download restricted) videos from online sources in high quality.
+### 3. Eklenti
 
-![Python](https://img.shields.io/badge/Python-3.x-blue.svg)
-![GUI](https://img.shields.io/badge/GUI-CustomTkinter-green.svg)
-![License](https://img.shields.io/badge/License-MIT-yellow.svg)
+1. Chrome veya Edge'de `chrome://extensions` sayfasını açın.
+2. **Geliştirici modu**nu açın.
+3. **Paketlenmemiş öğe yükle** ile `browser_extension` klasörünü seçin.
+4. Bir video sayfasında videoyu oynatın, üstüne gelin ve **İndir**'e basın. Uygulama kapalıysa tarayıcı ilk seferde "Video İndirici açılsın mı?" diye sorar; "Her zaman izin ver"i işaretleyin.
 
-## 🌟 Features
+Eklenti simgesindeki sayı, o sekmede yakalanan medya sayısıdır. Simgeye tıklayınca yakalananları tek tek gönderebilir ya da sayfanın tamamını gönderebilirsiniz. Sağ tık menüsünde de **Video İndirici ile indir** vardır.
 
-*   **📺 Modern UI**: Stylish, dark-mode friendly interface built with `CustomTkinter`.
-*   **🔓 Bypass Restrictions**: Easily download "view-only" videos where the download button is disabled.
-*   **⚡ Auto-Setup**: Automatically installs and configures the required `yt-dlp` library if missing.
-*   **💎 Best Quality**: Downloads and merges videos in the highest possible resolution (1080p+).
-*   **📜 History**: View a list of downloaded videos and their file paths within the app.
-*   **📦 Portable EXE**: Can run as a standalone `.exe` file without requiring Python installation.
+### 4. Google Drive (isteğe bağlı)
 
-## 🚀 Installation & Usage
+1. rclone'u kurun: `winget install Rclone.Rclone`
+2. Uygulamada hedefi **Google Drive** yapın ve **Drive'a bağlan**'a basın; tarayıcıda Google girişi açılır.
+3. Videolar Drive'ınızda `VideoIndirici` klasörüne gider.
 
-### Option 1: Using the EXE (Recommended)
-Download the latest release from the `Releases` section and run the application's `.exe` file. No Python required.
+Not: Veri yine bilgisayarınızın internet bağlantısından geçer; tasarruf edilen şey disk alanıdır, bant genişliği değil. Yükleme yarıda kesilirse Drive'daki yarım dosya silinir.
 
-### Option 2: Running from Source
-1.  Clone this repository:
-    ```bash
-    git clone https://github.com/YOUR_USERNAME/REPO_NAME.git
-    cd REPO_NAME
-    ```
-2.  Install required libraries:
-    ```bash
-    pip install customtkinter yt-dlp packaging pyinstaller
-    ```
-3.  Start the application:
-    ```bash
-    python gdrive_gui.py
-    ```
+## Sınırlar
 
-## ⚠️ FFmpeg Note
-**FFmpeg** must be installed on your system to merge high resolutions (1080p+) with audio. If missing, the app will continue to work but will download the best single-file format available (usually 720p).
+- DRM ile korunan platformlar (Netflix, Disney+, Exxen, BluTV vb.) indirilemez.
+- YouTube gibi MSE kullanan sitelerde ağdaki parçalar değil, sayfa adresi kullanılır; bu yüzden bu sitelerde düğme sayfayı gönderir.
+- Uygulama ve eklenti `127.0.0.1:47613` üzerinden konuşur. Yalnız tarayıcı eklentileri ve uygulamanın kendisi iş gönderebilir; web sayfaları bu porta iş atamaz.
 
-## 🤝 Contributing
-Contributions are welcome! Feel free to open issues or submit Pull Requests.
+## Testler
 
-## 📝 License
-This project is licensed under the MIT License.
+```powershell
+python -m unittest discover tests
+```
+
+## Lisans
+
+MIT
