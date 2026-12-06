@@ -301,19 +301,48 @@ def remote_ready(remote: str) -> bool:
     return f"{remote}:" in out.split()
 
 
-def connect_drive(remote: str) -> None:
-    """Tarayıcıda Google girişi açar ve rclone remote'unu oluşturur (bloklar)."""
+def connect_drive(remote: str, client_id: str = "", client_secret: str = "") -> None:
+    """Tarayıcıda Google girişi açar ve rclone remote'unu oluşturur (bloklar).
+
+    Kendi Google istemci kimliği verilirse onu kullanır; rclone'un ortak kimliği herkesle
+    paylaşılan dakikalık kotaya takılıyor ve 2026'da emekliye ayrılıyor."""
     path = require_rclone()
-    result = _run([path, "config", "create", remote, "drive", "scope=drive"], timeout=600)
+    args = [path, "config", "create", remote, "drive", "scope=drive"]
+    if client_id:
+        args += [f"client_id={client_id}", f"client_secret={client_secret}"]
+    result = _run(args, timeout=600)
     if result.returncode != 0 or not remote_ready(remote):
-        raise JobError("Drive bağlantısı kurulamadı: " + (result.stderr or result.stdout)[-300:])
+        raise JobError("Drive bağlantısı kurulamadı: " + drive_error(result.stderr or result.stdout))
+
+
+QUOTA_HINT = (
+    "Google Drive kota sınırına takıldı. rclone'un herkesle paylaşılan ortak istemci kimliği "
+    "kullanılıyor; kendi ücretsiz Google istemci kimliğinizi tanımlayınca bu hata kalkar "
+    "(README › Google Drive)."
+)
+
+
+def drive_error(text: str) -> str:
+    """rclone çıktısından kullanıcıya gösterilecek kısa Türkçe açıklama üretir."""
+    text = text or ""
+    low = text.lower()
+    if "ratelimitexceeded" in low or "rate_limit_exceeded" in low or "quota exceeded" in low \
+            or "userratelimitexceeded" in low:
+        return QUOTA_HINT
+    if "storagequotaexceeded" in low:
+        return "Google Drive depolama alanınız dolu."
+    if "invalid_grant" in low or "token expired" in low or "unauthorized" in low:
+        return "Drive oturumu düşmüş. \"Drive'a bağlan\" ile yeniden giriş yapın."
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    errors = [line for line in lines if "ERROR" in line] or lines
+    return (errors[-1] if errors else "Bilinmeyen hata")[-300:]
 
 
 def copy_drive_file(remote: str, file_id: str, folder: str) -> str:
     path = require_rclone()
     result = _run([path, "backend", "copyid", f"{remote}:", file_id, f"{folder}/"], timeout=600)
     if result.returncode != 0:
-        raise JobError("Drive dosyası kopyalanamadı: " + result.stderr[-300:])
+        raise JobError("Drive dosyası kopyalanamadı: " + drive_error(result.stderr))
     return f"{remote}:{folder}/"
 
 
@@ -485,7 +514,9 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
             args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW,
         ))
         consumer = _track(subprocess.Popen(
-            [rclone, "rcat", "--stats", "0", temp_dest], stdin=producer.stdout,
+            # 32 MB parça: istek sayısı ve dakikalık kota tüketimi 8 MB'a göre dörtte bire iner.
+            [rclone, "rcat", "--stats", "0", "--drive-chunk-size", "32M", "--low-level-retries", "20",
+             temp_dest], stdin=producer.stdout,
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW,
         ))
         producer.stdout.close()  # rclone kapanırsa yt-dlp kırık boru alsın
@@ -524,12 +555,12 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
             raise JobError(_friendly("\n".join(t for t in tail if "ERROR" in t) or "\n".join(tail)))
         if consumer.returncode != 0:
             err = b"".join(rclone_err).decode("utf-8", "replace")
-            raise JobError("Drive'a yükleme başarısız: " + err[-300:])
+            raise JobError("Drive'a yükleme başarısız: " + drive_error(err))
 
         final = unique_drive_name(rclone, remote, folder, name)
         moved = _run([rclone, "moveto", temp_dest, f"{remote}:{folder}/{final}"], timeout=300)
         if moved.returncode != 0:
-            raise JobError("Drive'da dosya adlandırılamadı: " + moved.stderr[-300:])
+            raise JobError("Drive'da dosya adlandırılamadı: " + drive_error(moved.stderr))
         uploaded = True
         return f"{remote}:{folder}/{final}"
     except JobError:

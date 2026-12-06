@@ -49,6 +49,23 @@ Eklenti simgesindeki sayı, o sekmede yakalanan medya sayısıdır. Simgeye tık
 2. Uygulamada hedefi **Google Drive** yapın ve **Drive'a bağlan**'a basın; tarayıcıda Google girişi açılır.
 3. Videolar Drive'ınızda `VideoIndirici` klasörüne gider.
 
+#### Kendi Google istemci kimliğiniz (önerilir)
+
+rclone varsayılan olarak herkesle paylaşılan bir Google istemci kimliği kullanır. Bu kimliğin dakikalık kotası sık dolar (`RATE_LIMIT_EXCEEDED`) ve 2026 içinde emekliye ayrılıyor. Ücretsiz kendi kimliğinizi bir kez tanımlayın:
+
+1. [Google Cloud Console](https://console.cloud.google.com/)'da yeni bir proje açın (faturalandırma gerekmez).
+2. **APIs & Services › Library**'de **Google Drive API**'yi etkinleştirin.
+3. **Google Auth Platform › Branding**'de uygulama adı ve e-postanızı girin; **Audience**'ta türü **External** seçip **Publish app** ile yayına alın. Test modunda kalırsa oturum her 7 günde düşer.
+4. **Clients › Create client › Desktop app** ile istemci oluşturun; Client ID ve Client secret'ı kopyalayın.
+5. PowerShell'de:
+
+```powershell
+rclone config update gdrive client_id=ISTEMCI_KIMLIGI client_secret=ISTEMCI_SIRRI
+rclone config reconnect gdrive:
+```
+
+Tarayıcıda açılan Google girişinde "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa **Gelişmiş › (uygulama adı) sayfasına git** ile devam edin; uygulama sizin kendi projeniz.
+
 Not: Veri yine bilgisayarınızın internet bağlantısından geçer; tasarruf edilen şey disk alanıdır, bant genişliği değil. Yükleme yarıda kesilirse Drive'daki yarım dosya silinir.
 
 ## Sınırlar

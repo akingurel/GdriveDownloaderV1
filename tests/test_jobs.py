@@ -126,6 +126,27 @@ class CookieAndOptsTests(unittest.TestCase):
 
 
 class DriveTests(unittest.TestCase):
+    def test_rclone_quota_error_is_explained(self):
+        raw = ("ERROR : googleapi: Error 403: Quota exceeded for quota metric 'Queries', "
+               '{"reason": "RATE_LIMIT_EXCEEDED"}, rateLimitExceeded')
+        msg = jobs.drive_error(raw)
+        self.assertIn("kota", msg.lower())
+        self.assertNotIn("{", msg)
+        self.assertIn("istemci", msg.lower())
+
+    def test_rclone_other_error_keeps_last_line(self):
+        self.assertIn("disk dolu", jobs.drive_error("\n".join(["bir", "iki", "ERROR : disk dolu"])))
+
+    def test_connect_drive_passes_own_client(self):
+        calls = []
+        ok = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(jobs, "require_rclone", return_value="rclone"), \
+             mock.patch.object(jobs, "_run", side_effect=lambda a, timeout=0: calls.append(a) or ok), \
+             mock.patch.object(jobs, "remote_ready", return_value=True):
+            jobs.connect_drive("gdrive", client_id="cid.apps.googleusercontent.com", client_secret="sec")
+        self.assertIn("client_id=cid.apps.googleusercontent.com", calls[0])
+        self.assertIn("client_secret=sec", calls[0])
+
     def test_unique_drive_name_never_overwrites(self):
         listing = mock.Mock(returncode=0, stdout="\n".join(["Film.mkv", "Film (2).mkv", "Baska.ts"]))
         with mock.patch.object(jobs, "_run", return_value=listing):

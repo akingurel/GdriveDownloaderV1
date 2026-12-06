@@ -193,7 +193,8 @@ class QueueRow(ctk.CTkFrame):
         self.bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=16, pady=(10, 4))
         self.bar.set(0)
 
-        self.status = ctk.CTkLabel(self, text="Sırada bekliyor", font=font(12), text_color=FAINT, anchor="w")
+        self.status = ctk.CTkLabel(self, text="Sırada bekliyor", font=font(12), text_color=FAINT, anchor="w",
+                                   justify="left", wraplength=760)
         self.status.grid(row=3, column=0, columnspan=2, sticky="ew", padx=16, pady=(0, 10))
 
     def _badge(self, master, text, color):
@@ -479,7 +480,8 @@ class VideoIndiriciApp(ctk.CTk):
 
         def run():
             try:
-                jobs.connect_drive(self.cfg["rclone_remote"])
+                jobs.connect_drive(self.cfg["rclone_remote"], self.cfg.get("google_client_id", ""),
+                                   self.cfg.get("google_client_secret", ""))
                 self.ui_events.put(("drive_state", "ready"))
                 self.ui_events.put(("status", ("Drive bağlandı.", OK)))
             except jobs.JobError as e:
