@@ -18,6 +18,11 @@
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><path d="M12 6.5v8.2M8.3 11.4 12 15l3.7-3.6M7.5 18h9"/></svg>
         <span>Video İndirici</span>
       </div>
+      <nav class="seg views" id="views" role="tablist" aria-label="Görünüm">
+        <button type="button" role="tab" data-view="download">İndir</button>
+        <button type="button" role="tab" data-view="files">Dosyalar</button>
+      </nav>
+      <div class="titlebar-space"></div>
       <div class="win-buttons">
         <button type="button" class="win" id="btn-min" aria-label="Simge durumuna küçült"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
         <button type="button" class="win" id="btn-max" aria-label="Ekranı kapla"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2"/></svg></button>
@@ -25,7 +30,30 @@
       </div>
     </header>
 
-    <main class="stage">
+    <main class="library" id="library" hidden>
+      <div class="lib-head">
+        <div class="lib-title">
+          <h1>Dosyalar</h1>
+          <p id="lib-summary"></p>
+        </div>
+        <div class="lib-tools">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="lib-search" type="search" placeholder="Ada göre ara" aria-label="Dosyalarda ara" spellcheck="false">
+          </label>
+          <select id="lib-sort" aria-label="Sıralama">
+            <option value="new">En yeni</option>
+            <option value="old">En eski</option>
+            <option value="big">En büyük</option>
+            <option value="name">Ada göre</option>
+          </select>
+          <button type="button" class="ghost-btn" id="lib-open">Klasörü aç</button>
+        </div>
+      </div>
+      <div class="lib-list" id="lib-list" role="list"></div>
+    </main>
+
+    <main class="stage" id="stage">
       <section class="left">
         <form class="composer glass" id="composer" autocomplete="off">
           <div class="url-row">
@@ -99,6 +127,13 @@
 
     <footer class="status">
       <span class="stat" id="stat-bridge"></span>
+      <div class="stat default-target">
+        <span>Varsayılan</span>
+        <div class="seg mini" id="default-target" role="radiogroup" aria-label="Varsayılan hedef">
+          <button type="button" role="radio" data-value="local">Bilgisayar</button>
+          <button type="button" role="radio" data-value="drive">Drive</button>
+        </div>
+      </div>
       <button type="button" class="stat link" id="stat-drive"></button>
       <button type="button" class="stat link" id="stat-folder"></button>
       <label class="stat toggle"><input type="checkbox" id="auto"><span class="knob" aria-hidden="true"></span>Eklentiden geleni hemen indir</label>

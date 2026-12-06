@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import bridge
 import jobs
+import library
 import ytdlp_update
 
 APP_NAME = "Video İndirici"
@@ -183,6 +184,20 @@ def save_history_cover(item_id, data_uri):
         pass
 
 
+def data_uri_of(path):
+    try:
+        import base64
+        return "data:image/jpeg;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    except OSError:
+        return None
+
+
+def file_cover(entry):
+    """Dosyanın kapağı: indirme geçmişinden ya da videodan çekilmiş kare (yoksa None)."""
+    cover = history_cover(entry.get("historyId")) if entry.get("historyId") else None
+    return cover or data_uri_of(COVERS_DIR / f"f_{entry['id']}.jpg")
+
+
 def history_cover(item_id):
     if not item_id or not all(c.isalnum() for c in str(item_id)):
         return None
@@ -231,7 +246,15 @@ class Core:
         self.work = queue.Queue()
         self.window = None
         self.drive_state = "unknown"
-        self.server = bridge.start_server(self.on_bridge_job, cfg["token"])
+        self.files = {}             # dosya kimliği -> tarama kaydı (yol yalnız burada)
+        self.moves = {}             # kuyruk kimliği -> taşınacak yerel yol
+        self.move_ids = {}          # kuyruk kimliği -> dosya kimliği
+        self.cover_work = queue.Queue()
+        self.cover_pending = set()
+        self.cover_thread_started = False
+        # /ping eklentiye yalnız varsayılan hedefi söyler (gizli bilgi yok).
+        self.server = bridge.start_server(self.on_bridge_job, cfg["token"],
+                                          info=lambda: {"defaultTarget": self.cfg.get("last_target", "local")})
         threading.Thread(target=self.worker_loop, daemon=True).start()
         threading.Thread(target=self.update_ytdlp, daemon=True).start()
         threading.Thread(target=self.check_drive, daemon=True).start()
@@ -290,8 +313,10 @@ class Core:
         # Tarayıcıdaki ad penceresinden gelen iş hemen başlar; protokol bağlantısı (her web sayfası
         # açabilir) asla kendiliğinden başlamaz.
         start_now = bool(payload.get("startNow")) and not from_protocol
+        # Tarayıcıda o indirme için seçilen hedef varsayılanı değiştirmez, yalnız bu işe uygulanır.
+        target = payload.get("target") if payload.get("target") in ("local", "drive") else self.cfg.get("last_target", "local")
         if (start_now or self.cfg.get("auto_start")) and not from_protocol:
-            self.enqueue_job(job, self.cfg.get("last_target", "local"))
+            self.enqueue_job(job, target)
             self.emit("focus")
             return
         ctx = uuid.uuid4().hex[:10]
@@ -416,6 +441,9 @@ class Core:
                 continue
             self.update_item(item_id, status="active", note="Başlıyor")
             try:
+                if item_id in self.moves:
+                    self.run_move(item_id, flag)
+                    continue
                 if job.target == "drive":
                     dest = jobs.stream_to_drive(
                         job, self.cfg["rclone_remote"], self.cfg["drive_folder"],
@@ -435,6 +463,137 @@ class Core:
                                  note="İptal edildi" if cancelled else str(e), speed=0)
             except Exception as e:
                 self.update_item(item_id, status="failed", note=f"Beklenmedik hata: {e}", speed=0)
+
+    # --- Dosyalar --------------------------------------------------------
+    def files_snapshot(self):
+        """İndirme klasöründeki medya dosyaları, seri gruplarıyla. Yol arayüze gitmez."""
+        entries = library.scan(self.download_folder, self.history)
+        self.files = {e["id"]: e for e in entries}
+        missing = []
+        groups = []
+        for g in library.group(entries):
+            items = []
+            for e in g["items"]:
+                cover = file_cover(e)
+                if cover is None and e["kind"] == "video":
+                    missing.append(e)
+                items.append({
+                    "id": e["id"], "name": e["name"], "ext": e["ext"].upper(), "size": format_size(e["size"]) or "",
+                    "bytes": e["size"], "mtime": e["mtime"], "date": datetime.fromtimestamp(e["mtime"]).strftime("%d.%m.%Y %H:%M"),
+                    "series": e["series"], "number": e["number"], "source": e["source"], "kind": e["kind"],
+                    "cover": cover, "moving": e["id"] in self.moving_ids(),
+                })
+            groups.append({"series": g["series"], "items": items})
+        if missing:
+            self.queue_covers(missing)
+        return {"folder": self.download_folder, "count": len(entries),
+                "total": format_size(sum(e["size"] for e in entries)) or "0 B", "groups": groups}
+
+    def moving_ids(self):
+        return {fid for item_id, fid in self.move_ids.items()
+                if self.items.get(item_id, {}).get("status") in ("queued", "active")}
+
+    def queue_covers(self, entries):
+        for e in entries:
+            if e["id"] not in self.cover_pending:
+                self.cover_pending.add(e["id"])
+                self.cover_work.put(e)
+        if not self.cover_thread_started:
+            self.cover_thread_started = True
+            threading.Thread(target=self.cover_loop, daemon=True).start()
+
+    def cover_loop(self):
+        while True:
+            e = self.cover_work.get()
+            try:
+                out = COVERS_DIR / f"f_{e['id']}.jpg"
+                if library.make_cover(e["path"], str(out)):
+                    self.emit("file_cover", {"id": e["id"], "cover": data_uri_of(out)})
+            except Exception:
+                pass
+            finally:
+                self.cover_pending.discard(e["id"])
+
+    def file_path(self, fid):
+        entry = self.files.get(str(fid))
+        if not entry or not os.path.isfile(entry["path"]):
+            raise jobs.JobError("Dosya bulunamadı; liste yenilendi.")
+        return entry
+
+    def file_rename(self, fid, name):
+        entry = self.file_path(fid)
+        new_path = library.rename(entry["path"], name)
+        old_norm = os.path.normcase(os.path.abspath(entry["path"]))
+        for record in self.history:
+            if os.path.normcase(os.path.abspath(record.get("path", ""))) == old_norm:
+                record["path"] = new_path
+                record["title"] = os.path.splitext(os.path.basename(new_path))[0]
+        self.save_history()
+        old_cover = COVERS_DIR / f"f_{fid}.jpg"
+        if old_cover.exists():
+            try:
+                old_cover.replace(COVERS_DIR / f"f_{library.file_id(new_path)}.jpg")
+            except OSError:
+                pass
+        return os.path.splitext(os.path.basename(new_path))[0]
+
+    def file_trash(self, fid):
+        entry = self.file_path(fid)
+        library.to_recycle_bin(entry["path"])
+        try:
+            (COVERS_DIR / f"f_{fid}.jpg").unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def file_to_drive(self, fid):
+        entry = self.file_path(fid)
+        if fid in self.moving_ids():
+            return None
+        if self.drive_state != "ready":
+            raise jobs.JobError("Önce Drive'a bağlan (alt çubuktaki Drive bağlantısı).")
+        item_id = uuid.uuid4().hex[:12]
+        self.items[item_id] = {
+            "id": item_id, "title": entry["name"], "source": "Bilgisayardan", "target": "drive", "status": "queued",
+            "ratio": 0, "speed": 0, "eta": "", "note": "Taşınmayı bekliyor", "path": "",
+            "cover": file_cover(entry), "accent": None, "duration": None, "created": time.time(), "move": True,
+        }
+        self.moves[item_id] = entry["path"]
+        self.move_ids[item_id] = fid
+        self.cancel[item_id] = threading.Event()
+        self.jobs[item_id] = jobs.Job(page_url="file:///" + entry["path"], target="drive")
+        self.emit("item", self.items[item_id])
+        self.work.put(item_id)
+        return item_id
+
+    def run_move(self, item_id, flag):
+        path = self.moves[item_id]
+        try:
+            dest = library.move_to_drive(
+                path, self.cfg["rclone_remote"], self.cfg["drive_folder"],
+                on_progress=lambda r, n, sp=None, e=None: self.update_item(
+                    item_id, ratio=r, note=n, speed=sp or 0, eta=e or ""),
+                cancel_event=flag,
+            )
+        except jobs.JobError as e:
+            cancelled = flag.is_set()
+            self.update_item(item_id, status="cancelled" if cancelled else "failed",
+                             note=str(e), speed=0)
+            self.emit("files_changed")
+            return
+        norm = os.path.normcase(os.path.abspath(path))
+        for record in self.history:
+            if os.path.normcase(os.path.abspath(record.get("path", ""))) == norm:
+                record["path"], record["target"] = dest, "drive"
+        self.save_history()
+        self.update_item(item_id, status="done", ratio=1, speed=0, eta="", path=dest,
+                         note="Drive'a taşındı, bilgisayarda yer açıldı")
+        self.emit("files_changed")
+
+    def save_history(self):
+        try:
+            HISTORY_FILE.write_text(json.dumps(self.history, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
 
     def finish(self, item_id, path, label, size=None):
         item = self.items.get(item_id)
@@ -459,6 +618,8 @@ class Core:
         except OSError:
             pass
         self.emit("history", dict(record, cover=history_cover(item_id)))
+        if item["target"] == "local":
+            self.emit("files_changed")
 
     def make_hook(self, item_id, flag):
         last = [0.0]
@@ -591,6 +752,42 @@ class Api:
         path = self._core.path_of(str(item_id))
         if path and not str(path).startswith(f"{self._core.cfg['rclone_remote']}:"):
             reveal_in_explorer(path)
+
+    def files(self):
+        return self._core.files_snapshot()
+
+    def file_play(self, fid):
+        try:
+            os.startfile(self._core.file_path(fid)["path"])
+            return {"ok": True}
+        except (jobs.JobError, OSError) as e:
+            return {"ok": False, "message": str(e)}
+
+    def file_reveal(self, fid):
+        try:
+            reveal_in_explorer(self._core.file_path(fid)["path"])
+            return {"ok": True}
+        except jobs.JobError as e:
+            return {"ok": False, "message": str(e)}
+
+    def file_rename(self, fid, name):
+        try:
+            return {"ok": True, "name": self._core.file_rename(str(fid), str(name or ""))}
+        except jobs.JobError as e:
+            return {"ok": False, "message": str(e)}
+
+    def file_trash(self, fid):
+        try:
+            self._core.file_trash(str(fid))
+            return {"ok": True}
+        except jobs.JobError as e:
+            return {"ok": False, "message": str(e)}
+
+    def file_to_drive(self, fid):
+        try:
+            return {"ok": True, "id": self._core.file_to_drive(str(fid))}
+        except jobs.JobError as e:
+            return {"ok": False, "message": str(e)}
 
     def open_folder(self):
         try:

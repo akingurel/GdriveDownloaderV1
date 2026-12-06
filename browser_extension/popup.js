@@ -2,6 +2,12 @@ const KIND_LABEL = { hls: "HLS akış", dash: "DASH akış", file: "Dosya" };
 let activeTab = null;
 let suggestion = { name: "", series: false };
 let poster = "";
+let target = "local";
+
+function setWhere(value) {
+  target = value === "drive" ? "drive" : "local";
+  for (const b of $("where").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === target));
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +22,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("page-title").textContent = web ? (activeTab.title || "") : "Tarayıcının kendi sayfalarında video yakalanmaz.";
   $("send-page").disabled = !web;
   $("send-form").addEventListener("submit", (e) => { e.preventDefault(); sendPage(); });
+  for (const b of $("where").querySelectorAll("button")) b.addEventListener("click", () => setWhere(b.dataset.value));
+  setWhere("local");
 
   checkApp();
   if (!web) { renderEmpty("Bir video sayfası açınca yakalanan akışlar burada görünür."); return; }
@@ -34,6 +42,7 @@ async function checkApp() {
 
 async function loadSuggestion() {
   suggestion = (await chrome.runtime.sendMessage({ type: "SUGGEST_FOR_TAB", tabId: activeTab.id })) || { name: activeTab.title || "", series: false };
+  setWhere(suggestion.target);
   const input = $("name");
   input.value = suggestion.name || "";
   $("hint").textContent = suggestion.series ? "Aynı seriden: numarayı bir artırdım." : "Boş bırakırsan videonun kendi adı kullanılır.";
@@ -132,7 +141,7 @@ async function send(request, button) {
   button.disabled = true;
   feedback.className = "feedback";
   feedback.textContent = "Uygulamaya gönderiliyor…";
-  const result = await chrome.runtime.sendMessage({ type: "SEND_FROM_POPUP", startNow: true, poster, ...request });
+  const result = await chrome.runtime.sendMessage({ type: "SEND_FROM_POPUP", startNow: true, poster, target, ...request });
   button.disabled = false;
   if (result?.ok) {
     feedback.className = "feedback ok";

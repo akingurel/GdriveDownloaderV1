@@ -67,7 +67,7 @@ def is_authorized(headers, token: str) -> bool:
     return bool(token) and secrets.compare_digest(supplied, token)
 
 
-def _make_handler(on_job, token):
+def _make_handler(on_job, token, info=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "VideoIndirici"
 
@@ -84,7 +84,8 @@ def _make_handler(on_job, token):
 
         def do_GET(self):
             if self.path == "/ping":
-                self._send(200, {"app": APP_ID, "version": VERSION})
+                extra = info() if info else {}
+                self._send(200, {"app": APP_ID, "version": VERSION, **extra})
             else:
                 self._send(404, {"error": "bulunamadi"})
 
@@ -137,10 +138,10 @@ class _ExclusiveServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def start_server(on_job, token: str, port: int = DEFAULT_PORT):
+def start_server(on_job, token: str, port: int = DEFAULT_PORT, info=None):
     """Dinleyiciyi arka planda başlatır. Port doluysa None döner."""
     try:
-        server = _ExclusiveServer(("127.0.0.1", port), _make_handler(on_job, token))
+        server = _ExclusiveServer(("127.0.0.1", port), _make_handler(on_job, token, info))
     except OSError:
         return None
     server.daemon_threads = True

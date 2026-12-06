@@ -62,7 +62,10 @@ button { cursor: pointer; }
 
 /* ---- Başlık çubuğu ----------------------------------------------------- */
 .titlebar { height: 42px; display: flex; align-items: center; flex: none; }
-.brand { display: flex; align-items: center; gap: 9px; padding-left: 16px; color: var(--ink-2); font-size: 12.5px; height: 100%; flex: 1; }
+.brand { display: flex; align-items: center; gap: 9px; padding-left: 16px; color: var(--ink-2); font-size: 12.5px; height: 100%; min-width: 150px; }
+.titlebar-space { flex: 1; height: 100%; }
+.views { margin-left: 18px; padding: 2px; border-radius: 10px; background: rgba(0, 0, 0, .22); }
+.views button { height: 28px; padding: 0 14px; font-size: 12.5px; }
 .mark { width: 18px; height: 18px; }
 .mark rect { fill: var(--accent); transition: fill 900ms ease; }
 .mark path { fill: none; stroke: var(--accent-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -243,6 +246,9 @@ button { cursor: pointer; }
 }
 .stat { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
 .stat.right { margin-left: auto; }
+.default-target { display: inline-flex; align-items: center; gap: 8px; overflow: visible; }
+.seg.mini { padding: 2px; border-radius: 9px; }
+.seg.mini button { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
 .stat.link { border: 0; background: none; padding: 0; color: var(--ink-3); text-align: left; }
 .stat.link:hover { color: var(--ink); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 7px; vertical-align: 1px; }
@@ -282,3 +288,78 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Dosyalar --------------------------------------------------------- */
+.library { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 24px 0; }
+.lib-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.lib-title h1 { font: 600 30px/1.1 var(--display); letter-spacing: -.6px; margin: 0; }
+.lib-title p { margin: 6px 0 0; color: var(--ink-3); font-size: 13px; }
+.lib-tools { display: flex; align-items: center; gap: 10px; }
+.search {
+  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; width: 240px;
+  border-radius: 11px; border: 1px solid var(--line); background: rgba(0, 0, 0, .28);
+}
+.search:focus-within { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.search svg { width: 16px; height: 16px; fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; }
+.search input::placeholder { color: var(--ink-3); }
+#lib-sort { height: 38px; border-radius: 11px; border: 1px solid var(--line); background: rgba(0, 0, 0, .28); padding: 0 10px; outline: 0; }
+#lib-sort option { background: #1A1F25; }
+
+.lib-list { flex: 1; min-height: 0; overflow-y: auto; margin: 18px 0 16px; padding-right: 4px; }
+.lib-list::-webkit-scrollbar { width: 8px; }
+.lib-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .12); border-radius: 4px; }
+
+.series { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, .035); }
+.series-head {
+  width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 16px; border: 0; background: transparent;
+  text-align: left; border-radius: 18px;
+}
+.series-head:hover { background: rgba(255, 255, 255, .04); }
+.stack { position: relative; width: 132px; height: 66px; flex: none; }
+.stack .mini-reel { position: absolute; width: 104px; left: 0; top: 4px; box-shadow: 0 8px 20px rgba(0, 0, 0, .45); }
+.stack .mini-reel:nth-last-child(3) { left: 28px; top: 0; transform: scale(.86); opacity: .55; }
+.stack .mini-reel:nth-last-child(2) { left: 14px; top: 2px; transform: scale(.93); opacity: .8; }
+.stack .mini-reel:nth-last-child(1) { left: 0; top: 5px; }
+.series-text { flex: 1; min-width: 0; }
+.series-name { font: 600 17px/1.2 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.series-meta { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+.chev { width: 18px; height: 18px; fill: none; stroke: var(--ink-3); stroke-width: 2; transition: transform 160ms ease; }
+.series.open .chev { transform: rotate(180deg); }
+.series-items { display: none; padding: 0 8px 8px; }
+.series.open .series-items { display: block; }
+
+.file {
+  display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 16px; align-items: center;
+  padding: 10px; border-radius: 14px;
+}
+.file:hover { background: rgba(255, 255, 255, .06); }
+.lib-list > .file { border: 1px solid transparent; }
+.file .mini-reel { padding: 0 9px; border-radius: 7px; }
+.file .mini-reel::before, .file .mini-reel::after { width: 9px; background-size: 9px 12px; background-image: radial-gradient(circle at 4.5px 6px, #2A2F36 1.9px, transparent 2.3px); }
+.file-num { font: 600 12px/1 var(--text); color: var(--accent); font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.file-name { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-meta { font-size: 12.5px; color: var(--ink-3); margin-top: 3px; }
+.file-meta .moving { color: var(--accent); }
+.file-rename { width: 100%; height: 34px; border-radius: 9px; border: 1px solid var(--accent); background: rgba(0, 0, 0, .35); padding: 0 10px; outline: 0; font-size: 14px; }
+.file-actions { display: flex; gap: 6px; opacity: 0; transition: opacity 120ms ease; }
+.file:hover .file-actions, .file:focus-within .file-actions { opacity: 1; }
+.file-actions button {
+  height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: rgba(14, 18, 22, .7); color: var(--ink); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.file-actions button:hover { border-color: var(--accent); }
+.file-actions .play { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.file-actions .danger.armed { background: #C42B1C; border-color: transparent; color: #fff; }
+.lib-empty { padding: 60px 20px; text-align: center; color: var(--ink-3); font-size: 14px; }
+.lib-empty strong { display: block; color: var(--ink); font: 600 20px var(--display); margin-bottom: 6px; }
+
+/* Alt çubuk sığmazsa önce klasör yolu ve Drive yolu kısalsın; durum ve anahtarlar bozulmasın. */
+.status { gap: 18px; }
+.status .stat { min-width: 0; flex: 0 1 auto; }
+#stat-bridge, .status .toggle, .default-target, #stat-ytdlp { flex: none; }
+#stat-folder { flex: 1 1 0; min-width: 80px; }
+#stat-drive { max-width: 230px; }
+.no-cover .music { display: none; }
+.frame.audio .no-cover .film { display: none; }
+.frame.audio .no-cover .music { display: block; }

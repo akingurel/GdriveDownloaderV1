@@ -12,6 +12,10 @@ const state = {
   history: [],
   samples: new Map(),     // id -> son hız örnekleri
   tab: "queue",
+  view: "download",
+  lib: null,              // son dosya listesi
+  libOpen: new Set(),     // açık seri grupları
+  libTimer: null,
   target: "local",
   ctx: null,              // giriş alanındaki adresin bağlamı
   ctxUrl: "",
@@ -250,7 +254,19 @@ function renderStatus() {
 
 function setTarget(value) {
   state.target = value === "drive" ? "drive" : "local";
-  for (const b of $("target").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === state.target));
+  for (const group of [$("target"), $("default-target")]) {
+    for (const b of group.querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === state.target));
+  }
+}
+
+function chooseDefault(value) {
+  setTarget(value);
+  api.set_target(state.target);
+  if (state.target === "drive" && state.snap.drive.state === "missing") {
+    toast("Drive için rclone gerekli: PowerShell'de winget install Rclone.Rclone", true);
+  } else {
+    toast(state.target === "drive" ? "Varsayılan hedef: Google Drive" : "Varsayılan hedef: bilgisayar");
+  }
 }
 
 // ---- Bildirim ------------------------------------------------------------------
@@ -360,6 +376,8 @@ function handle(ev) {
       break;
     case "ytdlp": toast(`yt-dlp ${d.downloaded} indirildi, uygulamayı yeniden açınca devreye girer.`); break;
     case "focus": window.focus(); break;
+    case "files_changed": if (state.view === "files") refreshFiles(); else state.lib = null; break;
+    case "file_cover": setFileCover(d.id, d.cover); break;
   }
 }
 
@@ -375,6 +393,10 @@ async function poll() {
 
 // ---- Kurulum -----------------------------------------------------------------------
 function wire() {
+  for (const b of $("views").querySelectorAll("button")) b.addEventListener("click", () => setView(b.dataset.view));
+  $("lib-search").addEventListener("input", renderFiles);
+  $("lib-sort").addEventListener("change", renderFiles);
+  $("lib-open").addEventListener("click", () => api.open_folder());
   $("btn-min").addEventListener("click", () => api.minimize());
   $("btn-max").addEventListener("click", () => api.toggle_maximize());
   $("btn-close").addEventListener("click", () => api.close());
@@ -393,12 +415,8 @@ function wire() {
   });
   $("clip-chip").addEventListener("click", () => { setUrl($("clip-chip").dataset.url || ""); $("clip-chip").hidden = true; });
 
-  for (const b of $("target").querySelectorAll("button")) {
-    b.addEventListener("click", () => {
-      setTarget(b.dataset.value);
-      api.set_target(state.target);
-      if (state.target === "drive" && state.snap.drive.state === "missing") toast("Drive için rclone gerekli: PowerShell'de winget install Rclone.Rclone", true);
-    });
+  for (const group of [$("target"), $("default-target")]) {
+    for (const b of group.querySelectorAll("button")) b.addEventListener("click", () => chooseDefault(b.dataset.value));
   }
   for (const b of $("rail-tabs").querySelectorAll("button")) {
     b.addEventListener("click", () => { state.tab = b.dataset.tab; renderList(); });
@@ -436,9 +454,213 @@ window.addEventListener("pywebviewready", async () => {
   for (const item of state.snap.queue) state.items.set(item.id, item);
   state.history = state.snap.history || [];
   setTarget(state.snap.target);
+  setView("download");
   wire();
   renderStatus();
   render();
   checkClipboard();
   setInterval(poll, 150);
 });
+
+// ---- Dosyalar görünümü ---------------------------------------------------------
+function setView(view) {
+  state.view = view === "files" ? "files" : "download";
+  for (const b of $("views").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.view === state.view));
+  $("stage").hidden = state.view !== "download";
+  $("library").hidden = state.view !== "files";
+  if (state.view === "files") refreshFiles();
+}
+
+async function refreshFiles() {
+  state.lib = await api.files();
+  renderFiles();
+}
+
+function setFileCover(id, cover) {
+  if (!state.lib) return;
+  for (const g of state.lib.groups) for (const f of g.items) if (f.id === id) f.cover = cover;
+  for (const frame of document.querySelectorAll(`[data-cover-for="${CSS.escape(id)}"]`)) {
+    setFrame(frame, frame.querySelector(".no-cover"), cover);
+  }
+}
+
+function fileSort(items) {
+  const mode = $("lib-sort").value;
+  const sorted = items.slice();
+  if (mode === "old") sorted.sort((a, b) => a.mtime - b.mtime);
+  else if (mode === "big") sorted.sort((a, b) => b.bytes - a.bytes);
+  else if (mode === "name") sorted.sort((a, b) => a.name.localeCompare(b.name, "tr", { numeric: true }));
+  else sorted.sort((a, b) => b.mtime - a.mtime);
+  return sorted;
+}
+
+function fileReel(file) {
+  const reel = miniReel(file.cover);
+  const frame = reel.querySelector(".frame");
+  frame.dataset.coverFor = file.id;
+  if (file.kind === "audio") {
+    frame.classList.add("audio");
+    frame.querySelector(".no-cover").innerHTML =
+      '<svg class="music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>';
+  }
+  return reel;
+}
+
+// Serinin içinde seri adını tekrar etme: "Python Kursu - Ders 3" -> "Ders 3".
+function episodeTitle(file) {
+  const series = (file.series || "").trim();
+  if (!series || !file.name.toLocaleLowerCase("tr").startsWith(series.toLocaleLowerCase("tr"))) return file.name;
+  const rest = file.name.slice(series.length).replace(/^[\s\-_.:–—]+/, "").trim();
+  return rest || file.name;
+}
+
+function renderFiles() {
+  const lib = state.lib;
+  const list = $("lib-list");
+  list.replaceChildren();
+  if (!lib) return;
+  $("lib-summary").textContent = lib.count
+    ? `${lib.count} dosya, toplam ${lib.total}. Klasör: ${lib.folder}`
+    : `Klasör: ${lib.folder}`;
+  const q = $("lib-search").value.trim().toLocaleLowerCase("tr");
+  const match = (f) => !q || f.name.toLocaleLowerCase("tr").includes(q);
+
+  // Seri grupları ve tekil dosyalar aynı sıralama ölçütüyle dizilir (grubun temsilcisi en yeni/en büyük bölüm).
+  const blocks = [];
+  for (const g of lib.groups) {
+    const items = g.items.filter(match);
+    if (!items.length) continue;
+    if (g.series) {
+      const lead = fileSort(items)[0];
+      blocks.push({ series: g.series, items, lead });
+    } else {
+      blocks.push({ series: null, items, lead: items[0] });
+    }
+  }
+  const leads = fileSort(blocks.map((b) => b.lead));
+  blocks.sort((a, b) => leads.indexOf(a.lead) - leads.indexOf(b.lead));
+
+  if (!blocks.length) {
+    const empty = el("div", "lib-empty");
+    empty.append(el("strong", null, q ? "Eşleşen dosya yok" : "Henüz dosya yok"),
+      document.createTextNode(q ? "Aramayı değiştir ya da temizle." : "İndirdiğin videolar burada seri seri listelenir."));
+    list.append(empty);
+    return;
+  }
+  for (const block of blocks) {
+    if (!block.series) { list.append(fileRow(block.items[0], false)); continue; }
+    list.append(seriesBlock(block, Boolean(q)));
+  }
+}
+
+function seriesBlock(block, forceOpen) {
+  const box = el("section", "series");
+  const key = block.series.toLocaleLowerCase("tr");
+  if (forceOpen || state.libOpen.has(key)) box.classList.add("open");
+  const head = el("button", "series-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", String(box.classList.contains("open")));
+  const stack = el("div", "stack");
+  const byNumber = block.items.slice().sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+  for (const f of byNumber.slice(-3)) stack.append(fileReel(f));
+  const text = el("div", "series-text");
+  const bytes = block.items.reduce((sum, f) => sum + f.bytes, 0);
+  text.append(el("div", "series-name", block.series),
+    el("div", "series-meta", `${block.items.length} bölüm, ${sizeText(bytes)}`));
+  const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chev.setAttribute("viewBox", "0 0 24 24"); chev.classList.add("chev");
+  chev.innerHTML = '<path d="m6 9 6 6 6-6"/>';
+  head.append(stack, text, chev);
+  head.addEventListener("click", () => {
+    box.classList.toggle("open");
+    head.setAttribute("aria-expanded", String(box.classList.contains("open")));
+    if (box.classList.contains("open")) state.libOpen.add(key); else state.libOpen.delete(key);
+  });
+  const items = el("div", "series-items");
+  for (const f of byNumber) items.append(fileRow(f, true));
+  box.append(head, items);
+  return box;
+}
+
+function sizeText(bytes) {
+  if (bytes >= 1073741824) return `${nf1.format(bytes / 1073741824)} GB`;
+  if (bytes >= 1048576) return `${nf1.format(bytes / 1048576)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function fileRow(file, inSeries) {
+  const row = el("div", "file");
+  row.setAttribute("role", "listitem");
+  const text = el("div", "file-text");
+  const name = el("div", "file-name", inSeries ? episodeTitle(file) : file.name);
+  name.title = `${file.name}.${file.ext.toLowerCase()}`;
+  const meta = el("div", "file-meta");
+  meta.append(document.createTextNode([file.size, file.ext, file.date, file.source].filter(Boolean).join(", ")));
+  if (file.moving) meta.append(document.createTextNode("  "), el("span", "moving", "Drive'a taşınıyor"));
+  text.append(name, meta);
+
+  const actions = el("div", "file-actions");
+  const play = actionButton(file.kind === "audio" ? "Dinle" : "Oynat", () => fileCall(api.file_play(file.id)));
+  play.classList.add("play");
+  const del = actionButton("Sil", () => {
+    if (!del.classList.contains("armed")) {
+      del.classList.add("armed");
+      del.textContent = "Geri Dönüşüm'e at";
+      setTimeout(() => { del.classList.remove("armed"); del.textContent = "Sil"; }, 3500);
+      return;
+    }
+    fileCall(api.file_trash(file.id), "Geri Dönüşüm Kutusu'na taşındı.", true);
+  });
+  del.classList.add("danger");
+  actions.append(
+    play,
+    actionButton("Göster", () => fileCall(api.file_reveal(file.id))),
+    actionButton("Yeniden adlandır", () => startRename(row, name, file)),
+  );
+  if (!file.moving) {
+    actions.append(actionButton("Drive'a taşı", async () => {
+      const res = await api.file_to_drive(file.id);
+      if (!res?.ok) { toast(res?.message || "Taşınamadı.", true); return; }
+      toast("Drive'a taşıma kuyruğa eklendi; bitince bilgisayardan silinir.");
+      refreshFiles();
+    }));
+  }
+  actions.append(del);
+  row.append(fileReel(file), text, actions);
+  row.addEventListener("dblclick", (e) => { if (!e.target.closest("button, input")) fileCall(api.file_play(file.id)); });
+  return row;
+}
+
+async function fileCall(promise, okText = "", refresh = false) {
+  const res = await promise;
+  if (!res?.ok) { toast(res?.message || "İşlem yapılamadı.", true); refreshFiles(); return; }
+  if (okText) toast(okText);
+  if (refresh) refreshFiles();
+}
+
+function startRename(row, nameEl, file) {
+  const input = el("input", "file-rename");
+  input.type = "text";
+  input.value = file.name;
+  input.maxLength = 180;
+  input.spellcheck = false;
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim();
+    if (!save || !value || value === file.name) { input.replaceWith(nameEl); return; }
+    const res = await api.file_rename(file.id, value);
+    if (!res?.ok) { toast(res?.message || "Ad değiştirilemedi.", true); input.replaceWith(nameEl); return; }
+    toast(`Yeni adı: ${res.name}`);
+    refreshFiles();
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(true));
+}

@@ -13,6 +13,7 @@ Tarayıcıda oynayan videoyu tek tıkla bilgisayarına ya da diske hiç yazmadan
 - **Tarayıcı bağlamı**: Referer, tarayıcı kimliği ve ilgili çerezler uygulamaya gider; korumalı CDN'ler 403 vermez. Çerezler diske yalnız iş süresince geçici dosya olarak yazılır, geçmişe kaydedilmez.
 - **Akıllı adres seçimi**: YouTube, X, Instagram, Vimeo gibi `yt-dlp`'nin tanıdığı sitelerde sayfa adresiyle (en iyi kalite, tam format listesi), tanımadığı sitelerde yakalanan akışla indirir; biri başarısız olursa diğerine geçer.
 - **Kuyruk**: Tek pencere; eklentiden gelen işler aynı pencereye düşer, indirmeler sırayla yürür. Aynı adda dosya varsa yenisi "(2)" ekiyle kaydedilir, hiçbir video sessizce atlanmaz.
+- **Dosyalar ekranı**: İndirme klasöründeki videolar ve ses dosyaları kapaklarıyla listelenir; numaralı bölümler seri halinde gruplanır. Oynat, klasörde göster, yeniden adlandır, Geri Dönüşüm Kutusu'na at (iki adımlı onayla) ve Drive'a taşı (yükleme bitince bilgisayardan silinir, diskte yer açar). Ada göre arama; tarihe, boyuta ya da ada göre sıralama.
 - **Ambiyans arayüzü**: Pencere, inen videonun kapağına ve renklerine bürünür; film şeridi kapaklar, canlı hız grafiği, pencereye sürükle-bırak ve panodaki bağlantıyı önerme.
 - **Doğrudan Google Drive'a**: `yt-dlp → rclone` akışıyla video diske yazılmadan Drive'a yüklenir. Kaynak zaten bir Drive bağlantısıysa dosya Drive içinde kopyalanır, hiç veri inmez.
 

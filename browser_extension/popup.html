@@ -30,6 +30,10 @@
         <label for="name">Dosya adı</label>
         <input id="name" type="text" spellcheck="false" maxlength="180">
         <div class="hint" id="hint"></div>
+        <div class="where" id="where" role="radiogroup" aria-label="Nereye">
+          <button type="button" role="radio" data-value="local">Bilgisayar</button>
+          <button type="button" role="radio" data-value="drive">Drive</button>
+        </div>
         <button type="submit" class="primary" id="send-page" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>
           <span>Bu videoyu indir</span>

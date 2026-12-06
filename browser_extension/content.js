@@ -88,6 +88,11 @@
       height: 32px; padding: 0 14px; border-radius: 9px; cursor: pointer;
       font: 600 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     }
+    .where { display: flex; gap: 2px; padding: 3px; margin-top: 10px; border-radius: 10px;
+      background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.12); }
+    .where button { flex: 1; height: 28px; border: 0; border-radius: 7px; cursor: pointer; background: transparent;
+      color: rgba(244,241,236,.68); font: 600 12.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+    .where button[aria-checked="true"] { background: rgba(255,255,255,.14); color: #fff; }
     .ghost { background: transparent; color: rgba(244,241,236,.75); border: 1px solid rgba(255,255,255,.14); }
     .ghost:hover { background: rgba(255,255,255,.06); }
     .primary { background: ${ACCENT}; color: #1d1006; border: 0; }
@@ -108,6 +113,10 @@
           <p>Dosya adı</p>
           <input type="text" spellcheck="false" autocomplete="off" maxlength="180">
           <div class="hint"></div>
+          <div class="where" role="radiogroup" aria-label="Nereye">
+            <button type="button" role="radio" data-value="local">Bilgisayar</button>
+            <button type="button" role="radio" data-value="drive">Drive</button>
+          </div>
           <div class="row"><button type="button" class="ghost">Vazgeç</button><button type="button" class="primary">İndir</button></div>
         </div>
       </div>`;
@@ -119,12 +128,16 @@
       input: root.querySelector("input"),
       hint: root.querySelector(".hint"),
       send: root.querySelector(".primary"),
+      where: root.querySelector(".where"),
       cancel: root.querySelector(".ghost"),
     };
     ui.wrap.addEventListener("mouseenter", () => clearTimeout(hideTimer));
     ui.wrap.addEventListener("mouseleave", scheduleHide);
     ui.button.addEventListener("click", onPillClick, true);
     ui.send.addEventListener("click", (e) => { e.stopPropagation(); submit(); }, true);
+    for (const b of ui.where.querySelectorAll("button")) {
+      b.addEventListener("click", (e) => { e.stopPropagation(); setWhere(b.dataset.value); ui.input.focus(); }, true);
+    }
     ui.cancel.addEventListener("click", (e) => { e.stopPropagation(); closePanel(); }, true);
     // Panel içindeki tıklamalar oynatıcıyı duraklatmasın.
     ui.panel.addEventListener("mousedown", (e) => e.stopPropagation(), true);
@@ -223,14 +236,22 @@
       // eklenti yeniden yüklendiyse sayfa başlığıyla devam
     }
     if (event.shiftKey) {
+      target = suggestion.target === "drive" ? "drive" : "local";
       send(suggestion.series ? suggestion.name : "");
       return;
     }
     openPanel(suggestion);
   }
 
+  let target = "local";
+  function setWhere(value) {
+    target = value === "drive" ? "drive" : "local";
+    for (const b of ui.where.querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === target));
+  }
+
   function openPanel(suggestion) {
     panelOpen = true;
+    setWhere(suggestion.target);
     clearTimeout(hideTimer);
     ui.input.value = suggestion.name || "";
     ui.hint.textContent = suggestion.series
@@ -279,6 +300,7 @@
         fileName,
         suggested,
         startNow: true,
+        target,
         resetAt: loadStarts.get(currentVideo) || 0,
         poster: posterOf(currentVideo),
         videoSrc: src.startsWith("blob:") ? "" : src,

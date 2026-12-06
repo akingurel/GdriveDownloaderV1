@@ -205,8 +205,9 @@ async function launchApp() {
   return tab.id;
 }
 
-async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, preferMedia, fileName, poster, startNow }) {
+async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, preferMedia, fileName, poster, startNow, target }) {
   const payload = {
+    target: target === "drive" || target === "local" ? target : "",
     startNow: Boolean(startNow),
     poster: poster || "",
     fileName: fileName || "",
@@ -307,7 +308,26 @@ function hostOf(url) {
 
 // Aynı sitede sayfa başlığı değişmiyorsa (kurs/dizi oynatıcıları) son verilen adın numarası artırılır;
 // başlık değiştiyse yeni başlık önerilir.
+// Varsayılan hedef uygulamada tutulur; uygulama kapalıysa son bilinen değer kullanılır.
+async function defaultTarget() {
+  try {
+    const res = await fetch(`${APP_URL}/ping`, { cache: "no-store" });
+    const data = await res.json();
+    if (data.defaultTarget === "local" || data.defaultTarget === "drive") {
+      await chrome.storage.local.set({ defaultTarget: data.defaultTarget });
+      return data.defaultTarget;
+    }
+  } catch {
+    // uygulama kapalı
+  }
+  return (await chrome.storage.local.get("defaultTarget")).defaultTarget || "local";
+}
+
 async function suggestName(tab) {
+  return { ...(await suggestNameOnly(tab)), target: await defaultTarget() };
+}
+
+async function suggestNameOnly(tab) {
   const title = (tab.title || "").trim();
   const k = `name:${hostOf(tab.url)}`;
   const last = (await chrome.storage.local.get(k))[k];
@@ -331,6 +351,7 @@ async function sendFromPage(sender, msg) {
   if (fileName || msg.suggested) await rememberName(tab, fileName || msg.suggested);
   return sendToApp({
     fileName,
+    target: msg.target,
     startNow: Boolean(msg.startNow),
     // iframe içindeki oynatıcı (ör. gömülü YouTube/Vimeo) kendi sayfasıyla daha iyi indirilir;
     // gömülü oynatıcılar da genelde üst sayfayı Referer olarak bekler.
@@ -353,6 +374,7 @@ async function sendFromPopup(msg) {
   if (fileName || msg.suggested) await rememberName(tab, fileName || msg.suggested);
   return sendToApp({
     fileName,
+    target: msg.target,
     startNow: Boolean(msg.startNow),
     poster: /^https?:/.test(msg.poster || "") ? msg.poster : "",
     pageUrl: (msg.url && frameUrl) || tab.url,
