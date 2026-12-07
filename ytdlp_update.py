@@ -19,7 +19,7 @@ import ytdlp_loader
 API_LATEST = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 ASSET = "yt-dlp"  # saf Python zipapp: içe aktarılabilir
 CHECK_INTERVAL = 24 * 3600
-USER_AGENT = "VideoIndirici-updater"
+USER_AGENT = "Omreel-updater"
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 

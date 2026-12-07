@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Omreel: delikli film şeridi bir O çizer, makaradan çözülür gibi aşağı akar ve ucu ok olur. -->
+  <defs>
+    <linearGradient id="strip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFBE70"/><stop offset=".5" stop-color="#F48E3A"/><stop offset="1" stop-color="#E2503C"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E242C"/><stop offset="1" stop-color="#0A0D11"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".10"/><stop offset=".45" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#tile)"/>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#gloss)"/>
+  <g transform="translate(14 8)">
+    <path d="M114 168 A56 56 0 1 1 170 112 V 178" fill="none" stroke="url(#strip)" stroke-width="42"/>
+    <path d="M140 172 H200 L170 210 Z" fill="url(#strip)" stroke="url(#strip)" stroke-width="10" stroke-linejoin="round"/>
+    <g fill="none" stroke="#0E1216" stroke-width="7" stroke-linecap="round">
+      <path d="M114 155 A43 43 0 1 1 157 112 V 166" stroke-dasharray="3.2 10.3" stroke-dashoffset="-5"/>
+      <path d="M114 181 A69 69 0 1 1 183 112 V 166" stroke-dasharray="3.2 10.6" stroke-dashoffset="-5"/>
+    </g>
+  </g>
+</svg>

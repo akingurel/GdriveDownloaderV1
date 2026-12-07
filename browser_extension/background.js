@@ -1,4 +1,4 @@
-// Video İndirici — arka plan: ağdan video yakalama ve uygulamaya gönderme.
+// Omreel — arka plan: ağdan video yakalama ve uygulamaya gönderme.
 
 const APP_URL = "http://127.0.0.1:47613";
 const MAX_ITEMS = 40;
@@ -243,7 +243,7 @@ async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, pref
     }
   }
   closeLauncher();
-  return { ok: false, error: "Uygulama açılamadı. Video İndirici'yi başlatıp tekrar deneyin." };
+  return { ok: false, error: "Uygulama açılamadı. Omreel'i başlatıp tekrar deneyin." };
 }
 
 // Sayfa adresi değişmeden video değiştiğinde (dizi bölümü, oynatma listesi) eski akış seçilmesin:
@@ -442,7 +442,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: "vi-send",
-      title: "Video İndirici ile indir",
+      title: "Omreel ile indir",
       contexts: ["page", "video", "link", "frame"],
     });
   });

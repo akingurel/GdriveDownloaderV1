@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Omreel, 16-32 px için sade sürüm: delikler küçük boyda bulanıklaştığı için yok, şerit kalın. -->
+  <defs>
+    <linearGradient id="strip" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFBE70"/><stop offset=".5" stop-color="#F48E3A"/><stop offset="1" stop-color="#E2503C"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232A33"/><stop offset="1" stop-color="#0A0D11"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#tile)"/>
+  <g transform="translate(12 6)">
+    <path d="M114 170 A58 58 0 1 1 172 112 V 176" fill="none" stroke="url(#strip)" stroke-width="54"/>
+    <path d="M132 168 H212 L172 220 Z" fill="url(#strip)" stroke="url(#strip)" stroke-width="12" stroke-linejoin="round"/>
+  </g>
+</svg>

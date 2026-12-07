@@ -1,4 +1,4 @@
-// Video İndirici — sayfa içi: videonun üstünde beliren "İndir" düğmesi ve ad penceresi.
+// Omreel — sayfa içi: videonun üstünde beliren "İndir" düğmesi ve ad penceresi.
 (() => {
   if (window.__videoIndiriciV2) return;
   window.__videoIndiriciV2 = true;
@@ -106,7 +106,7 @@
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>${STYLE}</style>
       <div class="wrap">
-        <button type="button" class="pill" aria-label="Video İndirici ile indir">
+        <button type="button" class="pill" aria-label="Omreel ile indir">
           <span class="dot">${ICON_DOWN}</span><span class="label">İndir</span>
         </button>
         <div class="panel" role="dialog" aria-label="Dosya adı">

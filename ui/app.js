@@ -1,4 +1,4 @@
-// Video İndirici arayüzü. Bütün durum Python'da; burası yalnız gösterir ve kullanıcının
+// Omreel arayüzü. Bütün durum Python'da; burası yalnız gösterir ve kullanıcının
 // eylemlerini iletir. Web'den gelen metinler (başlık, adres, hata) yalnız textContent ile yazılır.
 "use strict";
 
@@ -249,7 +249,7 @@ function renderStatus() {
   $("stat-folder").textContent = `Klasör: ${s.folder}`;
   $("stat-folder").title = "Değiştirmek için tıkla";
   $("auto").checked = Boolean(s.autoStart);
-  $("stat-ytdlp").textContent = `yt-dlp ${s.ytdlp.version}${s.ytdlp.updated ? ", güncel" : ""}`;
+  $("stat-ytdlp").textContent = `Omreel ${s.appVersion}, yt-dlp ${s.ytdlp.version}${s.ytdlp.updated ? " (güncel)" : ""}`;
 }
 
 function setTarget(value) {

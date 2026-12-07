@@ -1,4 +1,4 @@
-/* Video İndirici — "Ambiyans": pencere, inen videonun renklerine bürünür. */
+/* Omreel — "Ambiyans": pencere, inen videonun renklerine bürünür. */
 :root {
   --accent: #F28C38;
   --accent-ink: #1D1006;
@@ -66,9 +66,11 @@ button { cursor: pointer; }
 .titlebar-space { flex: 1; height: 100%; }
 .views { margin-left: 18px; padding: 2px; border-radius: 10px; background: rgba(0, 0, 0, .22); }
 .views button { height: 28px; padding: 0 14px; font-size: 12.5px; }
-.mark { width: 18px; height: 18px; }
-.mark rect { fill: var(--accent); transition: fill 900ms ease; }
-.mark path { fill: none; stroke: var(--accent-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.mark { width: 20px; height: 20px; }
+.mark .tile { fill: #1A2027; stroke: rgba(255, 255, 255, .12); stroke-width: 8; }
+/* Logodaki şerit, Ambiyans gibi o an inen videonun vurgu rengini alır. */
+.mark .strip { fill: none; stroke: var(--accent); stroke-width: 54; transition: stroke 900ms ease; }
+.mark .head { fill: var(--accent); stroke: var(--accent); stroke-width: 12; stroke-linejoin: round; transition: fill 900ms ease, stroke 900ms ease; }
 .win-buttons { display: flex; height: 100%; }
 .win { width: 46px; height: 100%; border: 0; background: transparent; display: grid; place-items: center; color: var(--ink-2); }
 .win svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.2; }

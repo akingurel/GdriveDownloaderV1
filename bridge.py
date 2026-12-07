@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_ID = "videoindirici"
-VERSION = "2.0.0"
+from version import __version__ as VERSION  # noqa: E402  tek kaynak: version.py
 DEFAULT_PORT = int(os.environ.get("VI_PORT") or 47613)  # VI_PORT yalnız geliştirme/test içindir
 MAX_BODY = 2 * 1024 * 1024
 EXTENSION_ORIGINS = ("chrome-extension://", "moz-extension://")
@@ -44,7 +44,7 @@ def load_config() -> dict:
         cfg["token"] = secrets.token_urlsafe(24)
         changed = True
     cfg.setdefault("rclone_remote", "gdrive")
-    cfg.setdefault("drive_folder", "VideoIndirici")
+    cfg.setdefault("drive_folder", "Omreel")  # mevcut kurulumlar kendi klasörünü (VideoIndirici) korur
     cfg.setdefault("last_target", "local")
     if changed:
         save_config(cfg)

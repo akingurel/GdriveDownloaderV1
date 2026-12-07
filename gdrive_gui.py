@@ -1,4 +1,4 @@
-"""Video İndirici — masaüstü uygulaması.
+"""Omreel — masaüstü uygulaması.
 
 Arayüz HTML/CSS ile çizilir (pywebview, Windows'un WebView2 bileşeni). Bütün durum burada, Python'da
 tutulur; arayüz yalnız gösterir ve kısa aralıklarla olayları sorar. Böylece sayfa yenilense de bir
@@ -28,7 +28,7 @@ import jobs
 import library
 import ytdlp_update
 
-APP_NAME = "Video İndirici"
+from version import APP_NAME, __version__ as APP_VERSION  # noqa: E402
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 HISTORY_FILE = bridge.config_dir() / "history.json"
@@ -293,6 +293,7 @@ class Core:
         import yt_dlp.version
         return {
             "bridge": self.server is not None,
+            "appVersion": APP_VERSION,
             "ytdlp": {"version": yt_dlp.version.__version__, "updated": ytdlp_loader.SOURCE == "updated"},
             "target": self.cfg.get("last_target", "local"),
             "folder": self.download_folder,
