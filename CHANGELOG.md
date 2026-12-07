@@ -4,7 +4,10 @@ Omreel'deki önemli değişiklikler bu dosyada tutulur. Biçim [Keep a Changelog
 
 ## [Yayımlanmadı]
 
+## [0.6.1] - 2026-12-07
+
 ### Düzeltilenler
+- Eski bir Omreel ya da Video İndirici kopyası arka planda açık kaldığında eklentiden gelen işleri o alıyordu; yeni sürüm açılırken eski kopyayı kapatıp yerine geçiyor.
 - İngilizce arayüzde yüzde "62%", dosya tarihleri "Dec 7, 2026" biçiminde gösteriliyor.
 - Ayarlar ekranı varsayılan pencere boyutuna kaydırmadan sığıyor.
 
@@ -45,6 +48,7 @@ Omreel adıyla ilk sürüm. Uygulama daha önce "Video İndirici" adıyla geliş
 - Adres değişmeden bölüm değişen sitelerde eski bölümün akışı gönderilmiyor.
 - Drive'a yüklemede aynı adlı dosyanın üzerine yazılması ve iptalde silinmesi önlendi.
 
-[Yayımlanmadı]: https://github.com/akingurel/Omreel/compare/v0.6.0...HEAD
+[Yayımlanmadı]: https://github.com/akingurel/Omreel/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/akingurel/Omreel/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/akingurel/Omreel/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/akingurel/Omreel/releases/tag/v0.5.2

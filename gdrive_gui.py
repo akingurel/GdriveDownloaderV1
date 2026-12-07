@@ -1077,6 +1077,8 @@ def main():
     cfg = bridge.load_config()
     i18n.set_language(cfg.get("language", "tr"))
     url = extract_start_url(sys.argv)
+    # Eski bir kopya (ör. önceki sürüm) portu tutuyorsa işleri o alır; önce onu kapat.
+    bridge.replace_older_instance()
     if bridge.forward_to_running({"pageUrl": url, "fromProtocol": True} if url else {}, cfg["token"]):
         return
     jobs.cleanup_stale_cookie_files()

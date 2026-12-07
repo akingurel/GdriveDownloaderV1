@@ -163,6 +163,83 @@ def ping(port: int = DEFAULT_PORT, timeout: float = 1.0) -> bool:
         return False
 
 
+LEGACY_VERSION = "2.0.0"  # Omreel adından önceki "Video İndirici" kopyaları köprüde bu numarayı bildirirdi
+OWN_IMAGES = ("omreel.exe", "videoindirici.exe")
+
+
+def running_version(port: int = DEFAULT_PORT, timeout: float = 1.0):
+    """Portta bizim uygulamamız varsa bildirdiği sürüm ('' = bildirmiyor), yoksa None."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ping", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    return str(data.get("version") or "") if data.get("app") == APP_ID else None
+
+
+def is_older(running: str, own: str = VERSION) -> bool:
+    """Çalışan kopya bu sürümden eski mi? Eski ad dönemindeki '2.0.0' ve sürümsüz kopyalar eskidir."""
+    if not running or running == LEGACY_VERSION:
+        return True
+    try:
+        return _vtuple(running) < _vtuple(own)
+    except ValueError:
+        return True
+
+
+def _vtuple(version: str):
+    return tuple((list(map(int, version.split("."))) + [0, 0, 0])[:3])
+
+
+def _hidden():
+    return {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW
+
+
+def listener_pid(port: int = DEFAULT_PORT):
+    """127.0.0.1:port'u dinleyen sürecin kimliği (Windows, netstat)."""
+    import subprocess
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                             timeout=10, **_hidden()).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        cols = line.split()
+        if len(cols) >= 5 and cols[1] == f"127.0.0.1:{port}" and cols[3].upper() == "LISTENING":
+            return int(cols[4]) if cols[4].isdigit() else None
+    return None
+
+
+def replace_older_instance(port: int = DEFAULT_PORT, own: str = VERSION, wait: float = 8.0) -> bool:
+    """Portta bu sürümden eski bir Omreel/Video İndirici çalışıyorsa kapatır.
+
+    Eklenti işleri bu porta gönderdiği için eski kopya açık kaldıkça yeni sürüm hiç devreye
+    girmez. Yalnız süreç adı bizim exe'lerimizden biriyse dokunulur. Kapatıldıysa True döner.
+    """
+    import subprocess
+    import time
+    running = running_version(port)
+    if running is None or not is_older(running, own):
+        return False
+    pid = listener_pid(port)
+    if not pid or pid == os.getpid():
+        return False
+    try:
+        image = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], capture_output=True,
+                               text=True, timeout=10, **_hidden()).stdout.split(",")[0].strip('"').lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if image not in OWN_IMAGES:
+        return False
+    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15, **_hidden())
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        if running_version(port, timeout=0.5) is None:
+            return True
+        time.sleep(0.25)
+    return False
+
+
 def forward_to_running(payload: dict, token: str, port: int = DEFAULT_PORT) -> bool:
     """Çalışan kopyaya iş iletir. payload boşsa yalnız pencereyi öne getirmek için ping atar."""
     if not ping(port):

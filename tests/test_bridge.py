@@ -94,3 +94,18 @@ class ServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OlderInstanceTests(unittest.TestCase):
+    def test_legacy_and_missing_versions_are_older(self):
+        self.assertTrue(bridge.is_older("2.0.0", "0.6.0"))
+        self.assertTrue(bridge.is_older("", "0.6.0"))
+
+    def test_semver_comparison(self):
+        self.assertTrue(bridge.is_older("0.5.2", "0.6.0"))
+        self.assertFalse(bridge.is_older("0.6.0", "0.6.0"))
+        self.assertFalse(bridge.is_older("0.7.0", "0.6.0"))
+        self.assertTrue(bridge.is_older("0.6", "0.6.1"))
+
+    def test_running_version_none_when_nothing_listens(self):
+        self.assertIsNone(bridge.running_version(free_port(), timeout=0.3))
