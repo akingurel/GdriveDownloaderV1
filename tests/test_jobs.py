@@ -6,6 +6,63 @@ from unittest import mock
 import jobs
 
 
+class PresetFormatTests(unittest.TestCase):
+    def test_height_limit_in_every_branch(self):
+        spec = jobs.preset_format(1080, "mp4")["spec"]
+        self.assertIn("[height<=1080]", spec)
+        self.assertTrue(spec.endswith("/bv*+ba/b"), "sınır karşılanamazsa yine de bir şey insin")
+
+    def test_mp4_prefers_h264(self):
+        choice = jobs.preset_format(720, "mp4")
+        self.assertTrue(choice["spec"].startswith("bv*[height<=720][vcodec^=avc]+ba[ext=m4a]"))
+        self.assertEqual(choice["merge"], "mp4")
+
+    def test_best_has_no_limit(self):
+        self.assertNotIn("height", jobs.preset_format(0, "mkv")["spec"])
+        self.assertEqual(jobs.preset_format(0, "mkv")["merge"], "mkv")
+
+    def test_audio_only(self):
+        choice = jobs.preset_format(mode="audio", audio_format="m4a")
+        self.assertEqual(choice["audio"], "m4a")
+        self.assertTrue(choice["spec"].startswith("bestaudio"))
+        self.assertEqual(jobs.preset_format(mode="audio", audio_format="wav")["audio"], "mp3")
+
+    def test_audio_postprocessor_in_opts(self):
+        job = jobs.Job(page_url="https://a.test", audio_format="mp3")
+        opts, cleanup = jobs.build_ydl_opts(job, "C:/tmp")
+        cleanup()
+        self.assertEqual(opts["postprocessors"][0]["preferredcodec"], "mp3")
+
+
+class StreamReadingTests(unittest.TestCase):
+    def test_carriage_return_lines_arrive_before_stream_closes(self):
+        """ffmpeg ilerlemeyi yalnız \\r ile yazar; satırlar akış kapanmadan okunabilmeli."""
+        import queue
+        import threading
+        import time
+        r, w = os.pipe()
+        reader_end = os.fdopen(r, "rb", buffering=0)
+        sink = queue.Queue()
+        threading.Thread(target=jobs._drain, args=(reader_end, sink), daemon=True).start()
+        os.write(w, b"frame= 10 size= 1024KiB time=00:00:10.00 bitrate=1\r")
+        os.write(w, b"frame= 20 size= 2048KiB time=00:00:20.00 bitrate=1\r")
+        got, deadline = [], time.time() + 3
+        while len(got) < 2 and time.time() < deadline:
+            try:
+                got.append(sink.get(timeout=0.2))
+            except queue.Empty:
+                pass
+        os.close(w)
+        self.assertEqual(len(got), 2, "\\r ile ayrılan satırlar akış açıkken gelmedi")
+        self.assertIn(b"time=00:00:20.00", got[1])
+
+    def test_speed_from_ffmpeg_size(self):
+        meter = jobs.RateMeter()
+        self.assertIsNone(meter.feed("frame=1 size=    1024KiB time=00:00:01.00", now=10.0))
+        speed = meter.feed("frame=2 size=    3072KiB time=00:00:02.00", now=11.0)
+        self.assertAlmostEqual(speed, 2048 * 1024, delta=1)
+
+
 class PickTests(unittest.TestCase):
     def test_specific_site_page_first_then_media(self):
         job = jobs.Job(page_url="https://www.youtube.com/watch?v=jNQXAC9IVRw",

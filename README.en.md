@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.5.2-F28C38?style=flat-square" alt="Version 0.5.2"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.6.0-F28C38?style=flat-square" alt="Version 0.6.0"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0E1216?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Python-3.12%2B-0E1216?style=flat-square&logo=python&logoColor=white" alt="Python 3.12 or newer">
   <img src="https://img.shields.io/badge/yt--dlp-self--updating-0E1216?style=flat-square" alt="yt-dlp updates itself">
@@ -26,7 +26,7 @@
 
 > The app's interface is in Turkish.
 
-Omreel is a Chrome/Edge extension paired with a Windows app. The extension picks up the video on the page you are browsing from its network traffic and puts a **Download** button on top of it. One click hands the job to the app, which queues it, downloads the best quality available and, if you like, uploads it directly to Google Drive without saving it to your computer first.
+Omreel is a Chrome/Edge extension paired with a Windows app. The extension picks up the video on the page you are browsing from its network traffic and puts a **Download** button on top of it. One click hands the job to the app, which queues it, downloads it in the quality you choose and, if you like, uploads it directly to Google Drive without saving it to your computer first.
 
 Under the hood it runs [yt-dlp](https://github.com/yt-dlp/yt-dlp), so it supports everything from YouTube, X, Instagram and Vimeo to hundreds of other sites. On sites yt-dlp doesn't know, it uses the stream the extension captured (HLS, DASH or a direct file).
 
@@ -37,6 +37,10 @@ Under the hood it runs [yt-dlp](https://github.com/yt-dlp/yt-dlp), so it support
 **Name it before it downloads.** Clicking Download opens a small naming popup. On course and series sites where the page title stays the same, the number in your last file name is bumped for you: name one "Episode 09" and the next one is suggested as "Episode 10". If a file with the same name already exists, the new one is saved with a "(2)" suffix, so no episode is ever silently skipped.
 
 **Straight to Drive, no disk.** With Drive as the target, the video is streamed piece by piece through `yt-dlp → rclone` directly into your Drive; not even a temporary file is written to your computer. If the source is already a Drive link, the file is copied inside Drive and nothing is downloaded at all. Switch the default target from the status bar in one click, or pick it for a single download in the browser popup.
+
+**You pick the quality.** Choose the default format in Settings: maximum resolution (4K down to 360p), MP4 or MKV, or audio only (MP3 / M4A). The default is 1080p MP4, which plays everywhere and downloads quickly even for long videos. Want something different for a single video? Pick it from the list in the preview.
+
+**English and Turkish.** The interface, error messages and browser extension follow the language you choose in Settings.
 
 **Files view.** Everything you have downloaded is listed with its cover art, and numbered episodes are grouped under a single series. Play, rename or send files to the Recycle Bin from here. "Move to Drive" uploads a file and then removes it from your computer to free up space.
 
@@ -130,6 +134,7 @@ If Google warns that the app isn't verified, click **Advanced** and continue; th
 | Extension icon | Lists every stream captured on the page, so you can pick the one you want. |
 | App window | Drag and drop a link, or paste it with **Ctrl + V**. If your clipboard holds a video link, the app offers to add it. |
 | Status bar | Default target (PC / Drive), download folder, and "start downloads from the extension right away". |
+| Settings | Language, default quality and format, download folder, Drive folder and yt-dlp updates. |
 | Files view | Double-click a row to play it. Delete asks for confirmation; files go to the Recycle Bin and are never deleted permanently. |
 
 ## Privacy

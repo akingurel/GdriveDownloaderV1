@@ -18,39 +18,140 @@
         <svg class="mark" viewBox="0 0 256 256" aria-hidden="true"><rect class="tile" x="4" y="4" width="248" height="248" rx="56"/><g transform="translate(12 6)"><path class="strip" d="M114 170 A58 58 0 1 1 172 112 V 176"/><path class="head" d="M132 168 H212 L172 220 Z"/></g></svg>
         <span>Omreel</span>
       </div>
-      <nav class="seg views" id="views" role="tablist" aria-label="Görünüm">
-        <button type="button" role="tab" data-view="download">İndir</button>
-        <button type="button" role="tab" data-view="files">Dosyalar</button>
+      <nav class="seg views" id="views" role="tablist">
+        <button type="button" role="tab" data-view="download" data-i18n="view.download">İndir</button>
+        <button type="button" role="tab" data-view="files" data-i18n="view.files">Dosyalar</button>
+        <button type="button" role="tab" data-view="settings" data-i18n="view.settings">Ayarlar</button>
       </nav>
       <div class="titlebar-space"></div>
       <div class="win-buttons">
-        <button type="button" class="win" id="btn-min" aria-label="Simge durumuna küçült"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
-        <button type="button" class="win" id="btn-max" aria-label="Ekranı kapla"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2"/></svg></button>
-        <button type="button" class="win close" id="btn-close" aria-label="Kapat"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+        <button type="button" class="win" id="btn-min" data-i18n-aria="win.min"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+        <button type="button" class="win" id="btn-max" data-i18n-aria="win.max"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2"/></svg></button>
+        <button type="button" class="win close" id="btn-close" data-i18n-aria="win.close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
       </div>
     </header>
 
     <main class="library" id="library" hidden>
       <div class="lib-head">
         <div class="lib-title">
-          <h1>Dosyalar</h1>
+          <h1 data-i18n="lib.title">Dosyalar</h1>
           <p id="lib-summary"></p>
         </div>
         <div class="lib-tools">
           <label class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-            <input id="lib-search" type="search" placeholder="Ada göre ara" aria-label="Dosyalarda ara" spellcheck="false">
+            <input id="lib-search" type="search" data-i18n-ph="lib.search" data-i18n-aria="lib.search.aria" spellcheck="false">
           </label>
-          <select id="lib-sort" aria-label="Sıralama">
-            <option value="new">En yeni</option>
-            <option value="old">En eski</option>
-            <option value="big">En büyük</option>
-            <option value="name">Ada göre</option>
+          <select id="lib-sort" data-i18n-aria="lib.sort.aria">
+            <option value="new" data-i18n="lib.sort.new">En yeni</option>
+            <option value="old" data-i18n="lib.sort.old">En eski</option>
+            <option value="big" data-i18n="lib.sort.big">En büyük</option>
+            <option value="name" data-i18n="lib.sort.name">Ada göre</option>
           </select>
-          <button type="button" class="ghost-btn" id="lib-open">Klasörü aç</button>
+          <button type="button" class="ghost-btn" id="lib-open" data-i18n="lib.open">Klasörü aç</button>
         </div>
       </div>
       <div class="lib-list" id="lib-list" role="list"></div>
+    </main>
+
+    <main class="settings" id="settings" hidden>
+      <div class="set-head">
+        <h1 data-i18n="set.title">Ayarlar</h1>
+        <p data-i18n="set.sub">Değişiklikler hemen kaydedilir.</p>
+      </div>
+      <div class="set-grid">
+        <div class="set-col">
+        <section class="set-card glass">
+          <h2 data-i18n="set.general">Genel</h2>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.language">Dil</b><span data-i18n="set.language.hint"></span></div>
+            <div class="seg" role="radiogroup" data-setting="language">
+              <button type="button" role="radio" data-value="tr">Türkçe</button>
+              <button type="button" role="radio" data-value="en">English</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.folder">İndirme klasörü</b><span id="set-folder" class="path"></span></div>
+            <button type="button" class="ghost-btn" id="set-folder-btn" data-i18n="set.folder.change">Değiştir</button>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.target">Varsayılan hedef</b><span data-i18n="set.target.hint"></span></div>
+            <div class="seg" role="radiogroup" data-setting="last_target">
+              <button type="button" role="radio" data-value="local" data-i18n="target.local">Bilgisayar</button>
+              <button type="button" role="radio" data-value="drive" data-i18n="target.drive">Drive</button>
+            </div>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.auto">Eklentiden geleni hemen indir</b><span data-i18n="set.auto.hint"></span></div>
+            <label class="toggle"><input type="checkbox" id="set-auto"><span class="knob" aria-hidden="true"></span></label>
+          </div>
+        </section>
+
+        <section class="set-card glass">
+          <h2 data-i18n="set.drive">Google Drive</h2>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.drive.status">Bağlantı</b><span id="set-drive-state"></span></div>
+            <button type="button" class="ghost-btn" id="set-drive-btn" data-i18n="set.drive.connect">Bağlan</button>
+          </div>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.drive.folder">Drive klasörü</b><span data-i18n="set.drive.folder.hint"></span></div>
+            <input type="text" id="set-drive-folder" class="set-input" maxlength="120" spellcheck="false">
+          </div>
+        </section>
+        </div>
+        <div class="set-col">
+        <section class="set-card glass">
+          <h2 data-i18n="set.download">İndirme</h2>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.mode">Tür</b></div>
+            <div class="seg" role="radiogroup" data-setting="mode">
+              <button type="button" role="radio" data-value="video" data-i18n="set.mode.video">Video</button>
+              <button type="button" role="radio" data-value="audio" data-i18n="set.mode.audio">Yalnız ses</button>
+            </div>
+          </div>
+          <div class="set-row" data-show="video">
+            <div class="set-label"><b data-i18n="set.height">En yüksek çözünürlük</b><span data-i18n="set.height.hint"></span></div>
+            <select id="set-height">
+              <option value="0" data-i18n="set.height.best">En iyi kalite</option>
+              <option value="2160">2160p (4K)</option>
+              <option value="1440">1440p</option>
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+              <option value="480">480p</option>
+              <option value="360">360p</option>
+            </select>
+          </div>
+          <div class="set-row" data-show="video">
+            <div class="set-label"><b data-i18n="set.container">Biçim</b><span data-i18n="set.container.hint"></span></div>
+            <div class="seg" role="radiogroup" data-setting="container">
+              <button type="button" role="radio" data-value="auto" data-i18n="set.container.auto">Otomatik</button>
+              <button type="button" role="radio" data-value="mp4">MP4</button>
+              <button type="button" role="radio" data-value="mkv">MKV</button>
+            </div>
+          </div>
+          <div class="set-row" data-show="audio">
+            <div class="set-label"><b data-i18n="set.audio">Ses biçimi</b><span data-i18n="set.audio.hint"></span></div>
+            <div class="seg" role="radiogroup" data-setting="audio_format">
+              <button type="button" role="radio" data-value="mp3">MP3</button>
+              <button type="button" role="radio" data-value="m4a">M4A</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="set-card glass">
+          <h2 data-i18n="set.updates">Güncellemeler</h2>
+          <div class="set-row">
+            <div class="set-label"><b data-i18n="set.ytdlp">yt-dlp</b><span id="set-ytdlp"></span></div>
+            <button type="button" class="ghost-btn" id="set-ytdlp-btn" data-i18n="set.ytdlp.check">Şimdi denetle</button>
+          </div>
+          <h2 class="sub" data-i18n="set.about">Hakkında</h2>
+          <div class="set-row">
+            <div class="set-label"><b>Omreel</b><span id="set-about"></span></div>
+            <button type="button" class="ghost-btn" id="set-repo-btn" data-i18n="set.about.repo">GitHub'da aç</button>
+          </div>
+        </section>
+        </div>
+      </div>
     </main>
 
     <main class="stage" id="stage">
@@ -58,26 +159,26 @@
         <form class="composer glass" id="composer" autocomplete="off">
           <div class="url-row">
             <svg class="url-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>
-            <input id="url" type="text" spellcheck="false" placeholder="Bağlantıyı yapıştır ya da pencereye sürükle" aria-label="Video bağlantısı">
-            <button type="button" class="ghost-btn" id="btn-paste">Yapıştır</button>
+            <input id="url" type="text" spellcheck="false" data-i18n-ph="url.ph" data-i18n-aria="url.aria">
+            <button type="button" class="ghost-btn" id="btn-paste" data-i18n="paste">Yapıştır</button>
           </div>
           <div class="detail-row" id="detail-row" hidden>
             <label class="field name-field">
-              <span>Dosya adı</span>
-              <input id="name" type="text" spellcheck="false" maxlength="180" placeholder="Videonun kendi adı">
+              <span data-i18n="name">Dosya adı</span>
+              <input id="name" type="text" spellcheck="false" maxlength="180" data-i18n-ph="name.ph">
             </label>
             <label class="field quality-field">
-              <span>Kalite</span>
-              <select id="quality"><option>Otomatik, en iyi kalite</option></select>
+              <span data-i18n="quality">Kalite</span>
+              <select id="quality"></select>
             </label>
             <div class="field">
-              <span>Nereye</span>
-              <div class="seg" id="target" role="radiogroup" aria-label="Nereye kaydedilsin">
-                <button type="button" role="radio" data-value="local">Bilgisayar</button>
-                <button type="button" role="radio" data-value="drive">Drive</button>
+              <span data-i18n="where">Nereye</span>
+              <div class="seg" id="target" role="radiogroup" data-i18n-aria="where.aria">
+                <button type="button" role="radio" data-value="local" data-i18n="target.local">Bilgisayar</button>
+                <button type="button" role="radio" data-value="drive" data-i18n="target.drive">Drive</button>
               </div>
             </div>
-            <button type="submit" class="primary" id="btn-go">İndir</button>
+            <button type="submit" class="primary" id="btn-go" data-i18n="download">İndir</button>
           </div>
         </form>
         <button type="button" class="clip-chip" id="clip-chip" hidden></button>
@@ -85,8 +186,8 @@
         <div class="hero" id="hero">
           <!-- boş durum -->
           <div class="empty" id="empty">
-            <h1>Tarayıcıda bir videonun üstüne gel, <em class="accent-word">İndir</em>'e bas.</h1>
-            <p>Ya da bağlantıyı yukarıya yapıştır, pencereye sürükle. İnen video bu pencereyi kendi renklerine boyar.</p>
+            <h1><span data-i18n="empty.title.a">Tarayıcıda bir videonun üstüne gel,</span> <em class="accent-word" data-i18n="download">İndir</em><span data-i18n="empty.title.b">'e bas.</span></h1>
+            <p data-i18n="empty.body"></p>
           </div>
 
           <!-- şu an inen ya da önizlenen video -->
@@ -96,9 +197,9 @@
               <div class="kicker" id="now-kicker"></div>
               <h2 id="now-title"></h2>
               <div class="figures" id="now-figures">
-                <div><b id="fig-pct">%0</b><span>tamamlandı</span></div>
-                <div><b id="fig-speed">—</b><span>hız</span></div>
-                <div><b id="fig-eta">—</b><span>kaldı</span></div>
+                <div><b id="fig-pct">%0</b><span data-i18n="fig.done">tamamlandı</span></div>
+                <div><b id="fig-speed">—</b><span data-i18n="fig.speed">hız</span></div>
+                <div><b id="fig-eta">—</b><span data-i18n="fig.left">kaldı</span></div>
               </div>
               <div class="track"><div class="fill" id="now-fill"></div></div>
               <div class="now-note" id="now-note"></div>
@@ -106,7 +207,7 @@
           </div>
 
           <div class="graph glass" id="graph" hidden>
-            <div class="graph-head"><span>İndirme hızı</span><span id="graph-peak"></span></div>
+            <div class="graph-head"><span data-i18n="graph.title">İndirme hızı</span><span id="graph-peak"></span></div>
             <svg id="graph-svg" viewBox="0 0 600 90" preserveAspectRatio="none" aria-hidden="true">
               <defs><linearGradient id="g-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" class="g-top"/><stop offset="1" class="g-bottom"/></linearGradient></defs>
               <path id="graph-area" fill="url(#g-fill)" d=""/>
@@ -118,8 +219,8 @@
 
       <aside class="rail glass">
         <div class="rail-tabs seg" id="rail-tabs" role="tablist">
-          <button type="button" role="tab" data-tab="queue">Kuyruk <span class="count" id="queue-count"></span></button>
-          <button type="button" role="tab" data-tab="history">Geçmiş</button>
+          <button type="button" role="tab" data-tab="queue"><span data-i18n="tab.queue">Kuyruk</span> <span class="count" id="queue-count"></span></button>
+          <button type="button" role="tab" data-tab="history" data-i18n="tab.history">Geçmiş</button>
         </div>
         <div class="list" id="list" role="list"></div>
       </aside>
@@ -128,22 +229,23 @@
     <footer class="status">
       <span class="stat" id="stat-bridge"></span>
       <div class="stat default-target">
-        <span>Varsayılan</span>
-        <div class="seg mini" id="default-target" role="radiogroup" aria-label="Varsayılan hedef">
-          <button type="button" role="radio" data-value="local">Bilgisayar</button>
-          <button type="button" role="radio" data-value="drive">Drive</button>
+        <span data-i18n="status.default">Varsayılan</span>
+        <div class="seg mini" id="default-target" role="radiogroup" data-i18n-aria="status.default.aria">
+          <button type="button" role="radio" data-value="local" data-i18n="target.local">Bilgisayar</button>
+          <button type="button" role="radio" data-value="drive" data-i18n="target.drive">Drive</button>
         </div>
       </div>
       <button type="button" class="stat link" id="stat-drive"></button>
       <button type="button" class="stat link" id="stat-folder"></button>
-      <label class="stat toggle"><input type="checkbox" id="auto"><span class="knob" aria-hidden="true"></span>Eklentiden geleni hemen indir</label>
+      <label class="stat toggle"><input type="checkbox" id="auto"><span class="knob" aria-hidden="true"></span><span data-i18n="status.auto">Eklentiden geleni hemen indir</span></label>
       <span class="stat right" id="stat-ytdlp"></span>
     </footer>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <div class="drop" id="drop" hidden><div>Bağlantıyı bırak</div></div>
+  <div class="drop" id="drop" hidden><div data-i18n="drop">Bağlantıyı bırak</div></div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

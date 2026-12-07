@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.5.2-F28C38?style=flat-square" alt="Sürüm 0.5.2"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.6.0-F28C38?style=flat-square" alt="Sürüm 0.6.0"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0E1216?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 ve 11">
   <img src="https://img.shields.io/badge/Python-3.12%2B-0E1216?style=flat-square&logo=python&logoColor=white" alt="Python 3.12 ve üstü">
   <img src="https://img.shields.io/badge/yt--dlp-kendini%20g%C3%BCnceller-0E1216?style=flat-square" alt="yt-dlp kendini günceller">
@@ -24,7 +24,7 @@
   <img src="docs/screenshots/01-indirme.png" alt="İndirme ekranı: Spring filmi iniyor, pencere filmin renklerine bürünmüş" width="900">
 </p>
 
-Omreel, bir Chrome/Edge eklentisi ile bir Windows uygulamasından oluşur. Eklenti, gezdiğin sayfadaki videoyu ağ trafiğinden yakalar ve videonun üstüne bir **İndir** düğmesi koyar. Düğmeye basınca iş uygulamaya geçer; uygulama videoyu sıraya alır, en iyi kalitede indirir ve istersen bilgisayarına uğratmadan doğrudan Google Drive'ına yükler.
+Omreel, bir Chrome/Edge eklentisi ile bir Windows uygulamasından oluşur. Eklenti, gezdiğin sayfadaki videoyu ağ trafiğinden yakalar ve videonun üstüne bir **İndir** düğmesi koyar. Düğmeye basınca iş uygulamaya geçer; uygulama videoyu sıraya alır, seçtiğin kalitede indirir ve istersen bilgisayarına uğratmadan doğrudan Google Drive'ına yükler.
 
 Arka planda [yt-dlp](https://github.com/yt-dlp/yt-dlp) çalışır. Yani YouTube, X, Instagram ve Vimeo'dan yüzlerce siteye kadar geniş bir destekle gelir. yt-dlp'nin tanımadığı sitelerde de eklentinin yakaladığı akış (HLS, DASH ya da doğrudan dosya) kullanılır.
 
@@ -35,6 +35,10 @@ Arka planda [yt-dlp](https://github.com/yt-dlp/yt-dlp) çalışır. Yani YouTube
 **İndirmeden önce adını koy.** İndir'e basınca küçük bir ad penceresi açılır. Kurs ve dizi sitelerinde sayfa başlığı değişmiyorsa son verdiğin adın numarası kendiliğinden artırılır: "Bölüm 09" yazdıysan bir sonraki "Bölüm 10" diye gelir. Aynı adda bir dosya varsa yenisi "(2)" ekiyle kaydedilir; hiçbir bölüm sessizce atlanmaz.
 
 **Diske yazmadan Drive'a.** Hedefi Drive seçersen video, `yt-dlp → rclone` akışıyla parça parça doğrudan Drive'a yüklenir; bilgisayarında geçici dosya bile oluşmaz. Kaynak zaten bir Drive bağlantısıysa dosya Drive'ın içinde kopyalanır, hiç veri inmez. Varsayılan hedef alt çubuktan tek tıkla değişir. İstersen tarayıcıdaki ad penceresinden yalnız o indirme için de seçebilirsin.
+
+**Kalite senin elinde.** Ayarlar'dan varsayılan biçimi seçersin: en yüksek çözünürlük (4K'dan 360p'ye), MP4 ya da MKV, istersen yalnız ses (MP3 / M4A). Varsayılan 1080p MP4'tür; her oynatıcıda açılır ve uzun videolarda hızlı iner. Tek bir video için farklı kalite istersen önizlemedeki listeden seçmen yeter.
+
+**Türkçe ve İngilizce.** Arayüz, hata mesajları ve tarayıcı eklentisi Ayarlar'da seçtiğin dilde görünür.
 
 **Dosyalar ekranı.** İndirdiklerin kapaklarıyla listelenir; numaralı bölümler tek bir seri altında toplanır. Oynatma, yeniden adlandırma ve Geri Dönüşüm Kutusu'na atma buradan yapılır. "Drive'a taşı" ile yükleme bitince dosya bilgisayardan silinir ve diskte yer açılır.
 
@@ -128,6 +132,7 @@ Google "bu uygulama doğrulanmadı" uyarısı gösterirse **Gelişmiş**'e tıkl
 | Eklenti simgesi | Sayfada yakalanan bütün akışları listeler; istediğini seçip indirebilirsin. |
 | Uygulama penceresi | Bağlantıyı sürükle-bırak ya da **Ctrl + V** ile yapıştır. Panoda bir video bağlantısı varsa uygulama onu eklemeyi önerir. |
 | Alt çubuk | Varsayılan hedef (Bilgisayar / Drive), indirme klasörü ve "eklentiden geleni hemen indir" ayarı. |
+| Ayarlar | Dil, varsayılan kalite ve biçim, indirme klasörü, Drive klasörü ve yt-dlp güncellemesi. |
 | Dosyalar | Satıra çift tıklarsan oynatır. Sil önce onay ister; dosya kalıcı olarak silinmez, Geri Dönüşüm Kutusu'na gider. |
 
 ## Gizlilik

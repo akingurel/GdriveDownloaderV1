@@ -1,4 +1,3 @@
-const KIND_LABEL = { hls: "HLS akış", dash: "DASH akış", file: "Dosya" };
 let activeTab = null;
 let suggestion = { name: "", series: false };
 let poster = "";
@@ -11,22 +10,30 @@ function setWhere(value) {
 
 const $ = (id) => document.getElementById(id);
 
+function applyStatic() {
+  document.documentElement.lang = omreelLang;
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+  for (const el of document.querySelectorAll("[data-t-aria]")) el.setAttribute("aria-label", t(el.dataset.tAria));
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
+  await loadLanguage();
+  applyStatic();
   // ?tab=<kimlik> yalnız eklentinin kendi sayfasından açılabilir; tasarım/test için belirli sekmeyi gösterir.
   const forced = Number(new URLSearchParams(location.search).get("tab"));
   [activeTab] = forced ? [await chrome.tabs.get(forced)] : await chrome.tabs.query({ active: true, currentWindow: true });
   const url = activeTab?.url || "";
   const web = /^https?:/.test(url);
 
-  $("host").textContent = web ? new URL(url).hostname.replace(/^www\./, "") : "Bu sayfa desteklenmiyor";
-  $("page-title").textContent = web ? (activeTab.title || "") : "Tarayıcının kendi sayfalarında video yakalanmaz.";
+  $("host").textContent = web ? new URL(url).hostname.replace(/^www\./, "") : t("unsupported");
+  $("page-title").textContent = web ? (activeTab.title || "") : t("browserPage");
   $("send-page").disabled = !web;
   $("send-form").addEventListener("submit", (e) => { e.preventDefault(); sendPage(); });
   for (const b of $("where").querySelectorAll("button")) b.addEventListener("click", () => setWhere(b.dataset.value));
   setWhere("local");
 
   checkApp();
-  if (!web) { renderEmpty("Bir video sayfası açınca yakalanan akışlar burada görünür."); return; }
+  if (!web) { renderEmpty(t("openVideo")); return; }
   loadSuggestion();
   loadPoster();
   renderMedia();
@@ -35,9 +42,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 async function checkApp() {
   const pill = $("app-status");
   const { running } = await chrome.runtime.sendMessage({ type: "APP_STATUS" });
-  pill.textContent = running ? "Uygulama açık" : "Uygulama kapalı";
+  // Uygulamadan dil yeni geldiyse sabit metinleri de tazele.
+  await loadLanguage();
+  applyStatic();
+  pill.textContent = running ? t("appOn") : t("appOff");
   pill.className = `pill ${running ? "on" : "off"}`;
-  pill.title = running ? "" : "Gönderince uygulama kendiliğinden açılır";
+  pill.title = running ? "" : t("appOffTip");
 }
 
 async function loadSuggestion() {
@@ -45,7 +55,7 @@ async function loadSuggestion() {
   setWhere(suggestion.target);
   const input = $("name");
   input.value = suggestion.name || "";
-  $("hint").textContent = suggestion.series ? "Aynı seriden: numarayı bir artırdım." : "Boş bırakırsan videonun kendi adı kullanılır.";
+  $("hint").textContent = suggestion.series ? t("seriesHint") : t("emptyHint");
   $("hint").classList.toggle("series", Boolean(suggestion.series));
   input.focus();
   input.select();
@@ -92,7 +102,7 @@ async function renderMedia() {
   $("count").textContent = items.length ? `${items.length}` : "";
 
   if (!items.length) {
-    renderEmpty("Henüz akış yakalanmadı. Videoyu oynat; yakalananlar burada görünür.");
+    renderEmpty(t("noStreams"));
     return;
   }
 
@@ -103,7 +113,7 @@ async function renderMedia() {
     const info = document.createElement("div");
     const badges = document.createElement("div");
     badges.className = "badges";
-    badges.append(badge(KIND_LABEL[item.kind] || "Medya", "kind"));
+    badges.append(badge(["hls", "dash", "file"].includes(item.kind) ? t(item.kind) : t("media"), "kind"));
     if (item.quality) badges.append(badge(item.quality));
     if (item.size) badges.append(badge(formatSize(item.size)));
     const ext = extension(item.url);
@@ -117,7 +127,7 @@ async function renderMedia() {
 
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "İndir";
+    button.textContent = t("download");
     button.addEventListener("click", () => send({ tabId: activeTab.id, url: item.url, ...chosenName() }, button));
 
     row.append(info, button);
@@ -140,16 +150,16 @@ async function send(request, button) {
   const feedback = $("feedback");
   button.disabled = true;
   feedback.className = "feedback";
-  feedback.textContent = "Uygulamaya gönderiliyor…";
+  feedback.textContent = t("sendingApp");
   const result = await chrome.runtime.sendMessage({ type: "SEND_FROM_POPUP", startNow: true, poster, target, ...request });
   button.disabled = false;
   if (result?.ok) {
     feedback.className = "feedback ok";
-    feedback.textContent = result.launched ? "Uygulama açıldı, indirme başladı." : "İndirme başladı.";
+    feedback.textContent = result.launched ? t("launchedStarted") : t("started");
     checkApp();
   } else {
     feedback.className = "feedback err";
-    feedback.textContent = result?.error || "Gönderilemedi.";
+    feedback.textContent = result?.error || t("sendFailed");
   }
 }
 

@@ -29,11 +29,11 @@ const state = {
 let api = null;
 
 // ---- Biçimlendirme ---------------------------------------------------------
-const nf1 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+let nf1 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 function speedText(bps) {
   if (!bps) return "—";
   const mb = bps / 1048576;
-  return mb >= 1 ? `${nf1.format(mb)} MB/sn` : `${Math.round(bps / 1024)} KB/sn`;
+  return mb >= 1 ? t("speed.mb", { n: nf1.format(mb) }) : t("speed.kb", { n: Math.round(bps / 1024) });
 }
 function durationText(sec) {
   if (!sec) return "";
@@ -41,7 +41,7 @@ function durationText(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
-function targetText(t) { return t === "drive" ? "Drive'a" : "bilgisayara"; }
+function targetText(target) { return target === "drive" ? t("to.drive") : t("to.local"); }
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -110,7 +110,7 @@ function renderHero() {
     $("now-fill").parentElement.hidden = true;
     const note = $("now-note");
     note.className = "now-note";
-    note.textContent = "Hazır. Adını ve kalitesini seçip İndir'e bas.";
+    note.textContent = t("preview.ready");
     return;
   }
   if (!item) {
@@ -152,7 +152,7 @@ function drawGraph(id) {
   const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
   $("graph-line").setAttribute("d", line);
   $("graph-area").setAttribute("d", `${line} L600 90 L${pts[0][0].toFixed(1)} 90 Z`);
-  $("graph-peak").textContent = `en yüksek ${speedText(peak)}`;
+  $("graph-peak").textContent = t("graph.peak", { speed: speedText(peak) });
 }
 
 function miniReel(cover) {
@@ -183,7 +183,7 @@ function renderList() {
 
   if (state.tab === "queue") {
     if (!items.length) {
-      list.append(el("div", "list-empty", "Kuyruk boş. Gönderdiğin videolar burada sıraya girer."));
+      list.append(el("div", "list-empty", t("queue.empty")));
       return;
     }
     for (const item of items) {
@@ -193,11 +193,11 @@ function renderList() {
       const text = el("div", "row-text");
       text.append(el("div", "row-title", item.title || ""));
       const sub = {
-        queued: [`Sırada, ${targetText(item.target)}`, ""],
-        active: [item.eta ? `${speedText(item.speed)}, ${item.eta} kaldı` : (item.note || "İniyor"), ""],
+        queued: [t("queue.waiting", { target: targetText(item.target) }), ""],
+        active: [item.eta ? t("queue.left", { speed: speedText(item.speed), eta: item.eta }) : (item.note || t("queue.downloading")), ""],
         done: [`${item.note}${item.size ? `, ${item.size}` : ""}`, "ok"],
-        failed: [item.note || "Hata", "err"],
-        cancelled: ["İptal edildi", ""],
+        failed: [item.note || t("queue.error"), "err"],
+        cancelled: [t("queue.cancelled"), ""],
       }[item.status] || ["", ""];
       text.append(el("div", `row-sub ${sub[1]}`, sub[0]));
       if (item.status === "active") {
@@ -206,9 +206,9 @@ function renderList() {
         bar.append(fill); text.append(bar);
       }
       const actions = el("div", "row-actions");
-      if (item.status === "queued" || item.status === "active") actions.append(actionButton("İptal", () => api.cancel(item.id)));
-      if (item.status === "done" && item.target === "local") actions.append(actionButton("Göster", () => api.reveal(item.id)));
-      if (["done", "failed", "cancelled"].includes(item.status)) actions.append(actionButton("Kaldır", () => api.dismiss(item.id)));
+      if (item.status === "queued" || item.status === "active") actions.append(actionButton(t("act.cancel"), () => api.cancel(item.id)));
+      if (item.status === "done" && item.target === "local") actions.append(actionButton(t("act.show"), () => api.reveal(item.id)));
+      if (["done", "failed", "cancelled"].includes(item.status)) actions.append(actionButton(t("act.remove"), () => api.dismiss(item.id)));
       row.append(miniReel(item.cover), text, actions);
       if (item.status === "failed") row.title = item.note || "";
       list.append(row);
@@ -217,7 +217,7 @@ function renderList() {
   }
 
   if (!state.history.length) {
-    list.append(el("div", "list-empty", "Henüz indirme yok."));
+    list.append(el("div", "list-empty", t("history.empty")));
     return;
   }
   for (const record of state.history) {
@@ -225,10 +225,10 @@ function renderList() {
     row.setAttribute("role", "listitem");
     const text = el("div", "row-text");
     text.append(el("div", "row-title", record.title || "Video"));
-    const where = record.target === "drive" ? "Drive" : "Bilgisayar";
+    const where = record.target === "drive" ? t("history.drive") : t("history.local");
     text.append(el("div", "row-sub", [record.date, record.source, where, record.size].filter(Boolean).join(", ")));
     const actions = el("div", "row-actions");
-    if (record.target !== "drive") actions.append(actionButton("Göster", () => api.reveal(record.id)));
+    if (record.target !== "drive") actions.append(actionButton(t("act.show"), () => api.reveal(record.id)));
     row.append(miniReel(record.cover), text, actions);
     list.append(row);
   }
@@ -238,18 +238,19 @@ function renderList() {
 function renderStatus() {
   const s = state.snap;
   const bridge = $("stat-bridge");
-  bridge.replaceChildren(el("span", `dot${s.bridge ? "" : " warn"}`), document.createTextNode(s.bridge ? "Eklenti bağlı" : "Eklenti bağlantısı kapalı"));
+  bridge.replaceChildren(el("span", `dot${s.bridge ? "" : " warn"}`), document.createTextNode(s.bridge ? t("bridge.on") : t("bridge.off")));
   const drive = $("stat-drive");
   const ds = s.drive.state;
   const driveText = {
-    ready: `Drive: ${s.drive.where}`, missing: "Drive için rclone kurulu değil", noremote: "Drive'a bağlan",
-    connecting: "Tarayıcıda Google girişi açıldı", unknown: "Drive kontrol ediliyor",
+    ready: t("drive.ready", { where: s.drive.where }), missing: t("drive.missing"), noremote: t("drive.noremote"),
+    connecting: t("drive.connecting"), unknown: t("drive.unknown"),
   }[ds] || "Drive";
   drive.replaceChildren(el("span", `dot${ds === "ready" ? "" : ds === "unknown" || ds === "connecting" ? " off" : " warn"}`), document.createTextNode(driveText));
-  $("stat-folder").textContent = `Klasör: ${s.folder}`;
-  $("stat-folder").title = "Değiştirmek için tıkla";
+  $("stat-folder").textContent = t("folder", { folder: s.folder });
+  $("stat-folder").title = t("folder.change");
   $("auto").checked = Boolean(s.autoStart);
-  $("stat-ytdlp").textContent = `Omreel ${s.appVersion}, yt-dlp ${s.ytdlp.version}${s.ytdlp.updated ? " (güncel)" : ""}`;
+  $("stat-ytdlp").textContent = t("versions", { app: s.appVersion, ytdlp: s.ytdlp.version, updated: s.ytdlp.updated ? t("versions.updated") : "" });
+  renderSettings();
 }
 
 function setTarget(value) {
@@ -261,11 +262,11 @@ function setTarget(value) {
 
 function chooseDefault(value) {
   setTarget(value);
-  api.set_target(state.target);
+  api.set_setting("last_target", state.target);
   if (state.target === "drive" && state.snap.drive.state === "missing") {
-    toast("Drive için rclone gerekli: PowerShell'de winget install Rclone.Rclone", true);
+    toast(t("need.rclone"), true);
   } else {
-    toast(state.target === "drive" ? "Varsayılan hedef: Google Drive" : "Varsayılan hedef: bilgisayar");
+    toast(state.target === "drive" ? t("default.drive") : t("default.local"));
   }
 }
 
@@ -307,7 +308,7 @@ function onUrlChanged(ctx = null) {
   }, 450);
 }
 
-function resetQuality(labels = ["Otomatik, en iyi kalite"]) {
+function resetQuality(labels = [state.snap?.settings?.defaultLabel ? `${t("quality")}: ${state.snap.settings.defaultLabel}` : t("quality")]) {
   const select = $("quality");
   select.replaceChildren(...labels.map((label, i) => { const o = el("option", null, label); o.value = String(i); return o; }));
 }
@@ -315,18 +316,18 @@ function resetQuality(labels = ["Otomatik, en iyi kalite"]) {
 async function submit(event) {
   event?.preventDefault();
   const url = $("url").value.trim();
-  if (!/^https?:\/\//i.test(url)) { toast("Önce bir video bağlantısı gir.", true); return; }
+  if (!/^https?:\/\//i.test(url)) { toast(t("need.link"), true); return; }
   const data = { url, ctx: state.ctx, target: state.target, format: Number($("quality").value) || 0 };
   const name = $("name").value.trim();
   if (name) data.fileName = name;
   $("btn-go").disabled = true;
   const result = await api.enqueue(data);
   $("btn-go").disabled = false;
-  if (!result || !result.ok) { toast(result?.message || "Kuyruğa eklenemedi.", true); return; }
+  if (!result || !result.ok) { toast(result?.message || t("enqueue.fail"), true); return; }
   setUrl("");
   state.tab = "queue";
   scheduleRender();
-  toast("Kuyruğa eklendi.");
+  toast(t("enqueue.ok"));
 }
 
 async function checkClipboard() {
@@ -337,7 +338,7 @@ async function checkClipboard() {
   chip.dataset.url = text;
   let host = text;
   try { host = new URL(text).hostname.replace(/^www\./, ""); } catch { /* olduğu gibi */ }
-  chip.textContent = `Panodaki bağlantıyı ekle: ${host}`;
+  chip.textContent = t("clip.add", { host });
   chip.hidden = false;
 }
 
@@ -360,21 +361,29 @@ function handle(ev) {
     }
     case "removed": state.items.delete(d.id); state.samples.delete(d.id); break;
     case "history": state.history.unshift(d); break;
-    case "incoming": setUrl(d.url, { ctx: d.ctx, fileName: d.fileName }); toast(`Tarayıcıdan geldi: ${d.source}`); break;
+    case "incoming": setUrl(d.url, { ctx: d.ctx, fileName: d.fileName }); toast(t("incoming", { source: d.source })); break;
     case "preview":
       if (d.ctx === state.ctx) {
         state.preview = d;
         resetQuality(d.formats);
-        $("name").placeholder = d.title || "Videonun kendi adı";
+        $("name").placeholder = d.title || t("name.ph");
       }
       break;
     case "preview_error": if (d.ctx === state.ctx) toast(d.message, true); break;
     case "drive":
       state.snap.drive.state = d.state;
       renderStatus();
+      renderSettings();
       if (d.message) toast(d.message, true);
       break;
-    case "ytdlp": toast(`yt-dlp ${d.downloaded} indirildi, uygulamayı yeniden açınca devreye girer.`); break;
+    case "ytdlp": toast(t("ytdlp.downloaded", { v: d.downloaded })); break;
+    case "ytdlp_check":
+      $("set-ytdlp-btn").disabled = false;
+      $("set-ytdlp-btn").textContent = t("set.ytdlp.check");
+      if (!d.ok) toast(d.message || t("file.fail"), true);
+      else toast(d.downloaded ? t("ytdlp.downloaded", { v: d.downloaded }) : t("set.ytdlp.latest"));
+      break;
+    case "settings": state.snap.settings = d; applySettings(); break;
     case "focus": window.focus(); break;
     case "files_changed": if (state.view === "files") refreshFiles(); else state.lib = null; break;
     case "file_cover": setFileCover(d.id, d.cover); break;
@@ -411,7 +420,7 @@ function wire() {
   $("name").addEventListener("input", scheduleRender);
   $("btn-paste").addEventListener("click", async () => {
     const text = await api.clipboard();
-    if (text) setUrl(text); else toast("Panoda bir bağlantı yok.", true);
+    if (text) setUrl(text); else toast(t("clip.none"), true);
   });
   $("clip-chip").addEventListener("click", () => { setUrl($("clip-chip").dataset.url || ""); $("clip-chip").hidden = true; });
 
@@ -424,13 +433,13 @@ function wire() {
   $("stat-drive").addEventListener("click", () => {
     const ds = state.snap.drive.state;
     if (ds === "noremote") api.connect_drive();
-    else if (ds === "missing") toast("PowerShell'de winget install Rclone.Rclone komutuyla kur, sonra uygulamayı yeniden aç.", true);
+    else if (ds === "missing") toast(t("install.rclone"), true);
   });
   $("stat-folder").addEventListener("click", async () => {
     state.snap.folder = await api.choose_folder();
     renderStatus();
   });
-  $("auto").addEventListener("change", () => { state.snap.autoStart = $("auto").checked; api.set_auto(state.snap.autoStart); });
+  $("auto").addEventListener("change", () => { state.snap.autoStart = $("auto").checked; api.set_setting("auto_start", state.snap.autoStart); });
 
   window.addEventListener("focus", checkClipboard);
   // Sürükle-bırak: tarayıcıdan bağlantı ya da adres çubuğu
@@ -441,7 +450,7 @@ function wire() {
   window.addEventListener("drop", (e) => {
     e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
     const text = (e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "").split(/\s+/)[0];
-    if (/^https?:\/\//i.test(text)) setUrl(text); else toast("Bırakılan şey bir bağlantı değil.", true);
+    if (/^https?:\/\//i.test(text)) setUrl(text); else toast(t("drop.notlink"), true);
   });
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey && e.key.toLowerCase() === "v" && document.activeElement?.tagName !== "INPUT") $("btn-paste").click();
@@ -451,11 +460,15 @@ function wire() {
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   state.snap = await api.init();
+  setLanguage(state.snap.settings?.language || "tr");
+  nf1 = new Intl.NumberFormat(LANG === "en" ? "en-US" : "tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   for (const item of state.snap.queue) state.items.set(item.id, item);
   state.history = state.snap.history || [];
   setTarget(state.snap.target);
   setView("download");
   wire();
+  wireSettings();
+  resetQuality();
   renderStatus();
   render();
   checkClipboard();
@@ -464,11 +477,92 @@ window.addEventListener("pywebviewready", async () => {
 
 // ---- Dosyalar görünümü ---------------------------------------------------------
 function setView(view) {
-  state.view = view === "files" ? "files" : "download";
+  state.view = ["files", "settings"].includes(view) ? view : "download";
   for (const b of $("views").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.view === state.view));
   $("stage").hidden = state.view !== "download";
   $("library").hidden = state.view !== "files";
+  $("settings").hidden = state.view !== "settings";
   if (state.view === "files") refreshFiles();
+  if (state.view === "settings") renderSettings();
+}
+
+// ---- Ayarlar -------------------------------------------------------------------
+function applySettings() {
+  const s = state.snap.settings;
+  if (!s) return;
+  if (s.language && s.language !== LANG) {
+    setLanguage(s.language);
+    nf1 = new Intl.NumberFormat(LANG === "en" ? "en-US" : "tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+    state.lib = null;
+  }
+  state.snap.folder = s.folder;
+  state.snap.autoStart = Boolean(s.auto_start);
+  setTarget(s.last_target);
+  renderStatus();
+  render();
+  if (state.view === "files") refreshFiles();
+  if (!state.preview) resetQuality();
+}
+
+function renderSettings() {
+  const s = state.snap?.settings;
+  if (!s) return;
+  for (const group of document.querySelectorAll("[data-setting]")) {
+    const value = String(s[group.dataset.setting]);
+    for (const b of group.querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.value === value));
+  }
+  for (const row of document.querySelectorAll("[data-show]")) row.hidden = row.dataset.show !== s.mode;
+  $("set-height").value = String(s.max_height ?? 0);
+  $("set-auto").checked = Boolean(s.auto_start);
+  $("set-folder").textContent = s.folder || "";
+  if (document.activeElement !== $("set-drive-folder")) $("set-drive-folder").value = s.drive_folder || "";
+  const ds = state.snap.drive?.state;
+  $("set-drive-state").textContent = $("stat-drive").textContent;
+  $("set-drive-btn").hidden = ds === "ready" || ds === "connecting";
+  $("set-ytdlp").textContent = `${state.snap.ytdlp.version}${state.snap.ytdlp.updated ? t("versions.updated") : ""}. ${t("set.ytdlp.hint")}`;
+  $("set-about").textContent = t("set.about.body", { v: state.snap.appVersion });
+}
+
+async function saveSetting(key, value) {
+  const ok = await api.set_setting(key, value);
+  if (!ok) toast(t("set.invalid"), true);
+}
+
+function wireSettings() {
+  for (const group of document.querySelectorAll("[data-setting]")) {
+    for (const b of group.querySelectorAll("button")) {
+      b.addEventListener("click", () => {
+        const key = group.dataset.setting;
+        if (key === "last_target" && b.dataset.value === "drive" && state.snap.drive.state === "missing") {
+          toast(t("need.rclone"), true);
+        }
+        saveSetting(key, b.dataset.value);
+      });
+    }
+  }
+  $("set-height").addEventListener("change", () => saveSetting("max_height", Number($("set-height").value)));
+  $("set-auto").addEventListener("change", () => saveSetting("auto_start", $("set-auto").checked));
+  $("set-folder-btn").addEventListener("click", async () => {
+    await api.choose_folder();
+    state.snap.settings = await api.get_settings();
+    applySettings();
+  });
+  $("set-drive-btn").addEventListener("click", () => {
+    if (state.snap.drive.state === "missing") toast(t("install.rclone"), true); else api.connect_drive();
+  });
+  const folderInput = $("set-drive-folder");
+  const saveFolder = () => {
+    const v = folderInput.value.trim();
+    if (v && v !== state.snap.settings.drive_folder) saveSetting("drive_folder", v).then(() => toast(t("set.saved")));
+  };
+  folderInput.addEventListener("change", saveFolder);
+  folderInput.addEventListener("keydown", (e) => { if (e.key === "Enter") folderInput.blur(); });
+  $("set-ytdlp-btn").addEventListener("click", () => {
+    $("set-ytdlp-btn").disabled = true;
+    $("set-ytdlp-btn").textContent = t("set.ytdlp.checking");
+    api.check_ytdlp();
+  });
+  $("set-repo-btn").addEventListener("click", () => api.open_repo());
 }
 
 async function refreshFiles() {
@@ -520,8 +614,8 @@ function renderFiles() {
   list.replaceChildren();
   if (!lib) return;
   $("lib-summary").textContent = lib.count
-    ? `${lib.count} dosya, toplam ${lib.total}. Klasör: ${lib.folder}`
-    : `Klasör: ${lib.folder}`;
+    ? t("lib.summary", { count: lib.count, total: lib.total, folder: lib.folder })
+    : t("lib.summary.empty", { folder: lib.folder });
   const q = $("lib-search").value.trim().toLocaleLowerCase("tr");
   const match = (f) => !q || f.name.toLocaleLowerCase("tr").includes(q);
 
@@ -542,8 +636,8 @@ function renderFiles() {
 
   if (!blocks.length) {
     const empty = el("div", "lib-empty");
-    empty.append(el("strong", null, q ? "Eşleşen dosya yok" : "Henüz dosya yok"),
-      document.createTextNode(q ? "Aramayı değiştir ya da temizle." : "İndirdiğin videolar burada seri seri listelenir."));
+    empty.append(el("strong", null, q ? t("lib.nomatch") : t("lib.empty")),
+      document.createTextNode(q ? t("lib.nomatch.body") : t("lib.empty.body")));
     list.append(empty);
     return;
   }
@@ -566,7 +660,7 @@ function seriesBlock(block, forceOpen) {
   const text = el("div", "series-text");
   const bytes = block.items.reduce((sum, f) => sum + f.bytes, 0);
   text.append(el("div", "series-name", block.series),
-    el("div", "series-meta", `${block.items.length} bölüm, ${sizeText(bytes)}`));
+    el("div", "series-meta", t("lib.episodes", { n: block.items.length, size: sizeText(bytes) })));
   const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   chev.setAttribute("viewBox", "0 0 24 24"); chev.classList.add("chev");
   chev.innerHTML = '<path d="m6 9 6 6 6-6"/>';
@@ -596,32 +690,32 @@ function fileRow(file, inSeries) {
   name.title = `${file.name}.${file.ext.toLowerCase()}`;
   const meta = el("div", "file-meta");
   meta.append(document.createTextNode([file.size, file.ext, file.date, file.source].filter(Boolean).join(", ")));
-  if (file.moving) meta.append(document.createTextNode("  "), el("span", "moving", "Drive'a taşınıyor"));
+  if (file.moving) meta.append(document.createTextNode("  "), el("span", "moving", t("lib.moving")));
   text.append(name, meta);
 
   const actions = el("div", "file-actions");
-  const play = actionButton(file.kind === "audio" ? "Dinle" : "Oynat", () => fileCall(api.file_play(file.id)));
+  const play = actionButton(file.kind === "audio" ? t("file.listen") : t("file.play"), () => fileCall(api.file_play(file.id)));
   play.classList.add("play");
-  const del = actionButton("Sil", () => {
+  const del = actionButton(t("file.delete"), () => {
     if (!del.classList.contains("armed")) {
       del.classList.add("armed");
-      del.textContent = "Geri Dönüşüm'e at";
-      setTimeout(() => { del.classList.remove("armed"); del.textContent = "Sil"; }, 3500);
+      del.textContent = t("file.delete.confirm");
+      setTimeout(() => { del.classList.remove("armed"); del.textContent = t("file.delete"); }, 3500);
       return;
     }
-    fileCall(api.file_trash(file.id), "Geri Dönüşüm Kutusu'na taşındı.", true);
+    fileCall(api.file_trash(file.id), t("file.deleted"), true);
   });
   del.classList.add("danger");
   actions.append(
     play,
-    actionButton("Göster", () => fileCall(api.file_reveal(file.id))),
-    actionButton("Yeniden adlandır", () => startRename(row, name, file)),
+    actionButton(t("act.show"), () => fileCall(api.file_reveal(file.id))),
+    actionButton(t("file.rename"), () => startRename(row, name, file)),
   );
   if (!file.moving) {
-    actions.append(actionButton("Drive'a taşı", async () => {
+    actions.append(actionButton(t("file.todrive"), async () => {
       const res = await api.file_to_drive(file.id);
-      if (!res?.ok) { toast(res?.message || "Taşınamadı.", true); return; }
-      toast("Drive'a taşıma kuyruğa eklendi; bitince bilgisayardan silinir.");
+      if (!res?.ok) { toast(res?.message || t("file.todrive.fail"), true); return; }
+      toast(t("file.todrive.ok"));
       refreshFiles();
     }));
   }
@@ -633,7 +727,7 @@ function fileRow(file, inSeries) {
 
 async function fileCall(promise, okText = "", refresh = false) {
   const res = await promise;
-  if (!res?.ok) { toast(res?.message || "İşlem yapılamadı.", true); refreshFiles(); return; }
+  if (!res?.ok) { toast(res?.message || t("file.fail"), true); refreshFiles(); return; }
   if (okText) toast(okText);
   if (refresh) refreshFiles();
 }
@@ -654,8 +748,8 @@ function startRename(row, nameEl, file) {
     const value = input.value.trim();
     if (!save || !value || value === file.name) { input.replaceWith(nameEl); return; }
     const res = await api.file_rename(file.id, value);
-    if (!res?.ok) { toast(res?.message || "Ad değiştirilemedi.", true); input.replaceWith(nameEl); return; }
-    toast(`Yeni adı: ${res.name}`);
+    if (!res?.ok) { toast(res?.message || t("file.rename.fail"), true); input.replaceWith(nameEl); return; }
+    toast(t("file.renamed", { name: res.name }));
     refreshFiles();
   };
   input.addEventListener("keydown", (e) => {

@@ -4,6 +4,20 @@ Omreel'deki önemli değişiklikler bu dosyada tutulur. Biçim [Keep a Changelog
 
 ## [Yayımlanmadı]
 
+## [0.6.0] - 2026-12-07
+
+### Eklenenler
+- Ayarlar ekranı: dil, indirme klasörü, varsayılan hedef, otomatik başlatma, Drive klasörü, yt-dlp denetimi ve varsayılan indirme biçimi tek yerde. Değişiklikler hemen kaydedilir.
+- İndirme seçenekleri: en yüksek çözünürlük (2160p–360p), kapsayıcı (Otomatik / MP4 / MKV) ve yalnız ses (MP3 / M4A). Varsayılan Ayarlar'dan seçilir; tek bir indirme için kalite listesinden değiştirilebilir.
+- İngilizce dil desteği: uygulama, hata mesajları ve tarayıcı eklentisi seçilen dile geçer. Eklenti dili uygulamadan alır.
+
+### Değişenler
+- Varsayılan kalite artık 1080p, MP4 (H.264). Uzun videolar hem daha hızlı iner hem her oynatıcıda açılır; en iyi kalite Ayarlar'dan seçilebilir.
+
+### Düzeltilenler
+- Drive'a akıtılan uzun videoların "Başlıyor" aşamasında takılı görünmesi giderildi. ffmpeg ilerlemeyi satır sonu olmadan yazdığı için okunamıyordu; artık ilerleme, hız ve kalan süre ilk saniyelerden görünür.
+- Video bilgileri alınırken ve indirme başladığında durum notu gösteriliyor.
+
 ## [0.5.2] - 2026-12-07
 
 Omreel adıyla ilk sürüm. Uygulama daha önce "Video İndirici" adıyla geliştiriliyordu; ayarlar, geçmiş ve tarayıcı eklentisiyle bağlantı yeni sürümde korunur.
@@ -24,5 +38,6 @@ Omreel adıyla ilk sürüm. Uygulama daha önce "Video İndirici" adıyla geliş
 - Adres değişmeden bölüm değişen sitelerde eski bölümün akışı gönderilmiyor.
 - Drive'a yüklemede aynı adlı dosyanın üzerine yazılması ve iptalde silinmesi önlendi.
 
-[Yayımlanmadı]: https://github.com/akingurel/Omreel/compare/v0.5.2...HEAD
+[Yayımlanmadı]: https://github.com/akingurel/Omreel/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/akingurel/Omreel/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/akingurel/Omreel/releases/tag/v0.5.2

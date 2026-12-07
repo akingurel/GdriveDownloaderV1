@@ -18,6 +18,21 @@
   let suggestion = { name: "", series: false };
   const loadStarts = new WeakMap();
 
+  // Dil değişince (uygulamanın Ayarlar'ı) açık düğme ve pencere de yeni dile geçer.
+  function relabel() {
+    if (!ui) return;
+    const q = (sel) => ui.wrap.querySelector(sel);
+    ui.button.setAttribute("aria-label", t("downloadWith"));
+    ui.panel.setAttribute("aria-label", t("fileName"));
+    q(".panel p").textContent = t("fileName");
+    q(".where").setAttribute("aria-label", t("where"));
+    q(".where [data-value=local]").textContent = t("pc");
+    ui.cancel.textContent = t("cancel");
+    ui.send.textContent = t("download");
+    if (!busy) ui.label.textContent = t("download");
+  }
+  loadLanguage(relabel);
+
   const ICON_DOWN = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>';
   const ICON_OK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
   const ICON_ERR = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>';
@@ -106,18 +121,18 @@
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>${STYLE}</style>
       <div class="wrap">
-        <button type="button" class="pill" aria-label="Omreel ile indir">
-          <span class="dot">${ICON_DOWN}</span><span class="label">İndir</span>
+        <button type="button" class="pill" aria-label="${t("downloadWith")}">
+          <span class="dot">${ICON_DOWN}</span><span class="label">${t("download")}</span>
         </button>
-        <div class="panel" role="dialog" aria-label="Dosya adı">
-          <p>Dosya adı</p>
+        <div class="panel" role="dialog" aria-label="${t("fileName")}">
+          <p>${t("fileName")}</p>
           <input type="text" spellcheck="false" autocomplete="off" maxlength="180">
           <div class="hint"></div>
-          <div class="where" role="radiogroup" aria-label="Nereye">
-            <button type="button" role="radio" data-value="local">Bilgisayar</button>
+          <div class="where" role="radiogroup" aria-label="${t("where")}">
+            <button type="button" role="radio" data-value="local">${t("pc")}</button>
             <button type="button" role="radio" data-value="drive">Drive</button>
           </div>
-          <div class="row"><button type="button" class="ghost">Vazgeç</button><button type="button" class="primary">İndir</button></div>
+          <div class="row"><button type="button" class="ghost">${t("cancel")}</button><button type="button" class="primary">${t("download")}</button></div>
         </div>
       </div>`;
     ui = {
@@ -163,7 +178,7 @@
   function show(video) {
     ensureHost();
     clearTimeout(hideTimer);
-    if (currentVideo !== video && !busy && !panelOpen) setState(null, "İndir");
+    if (currentVideo !== video && !busy && !panelOpen) setState(null, t("download"));
     if (!panelOpen) currentVideo = video;
     place(currentVideo);
     ui.wrap.classList.add("show");
@@ -255,8 +270,8 @@
     clearTimeout(hideTimer);
     ui.input.value = suggestion.name || "";
     ui.hint.textContent = suggestion.series
-      ? "Aynı seriden: numarayı bir artırdım."
-      : "Enter ile hemen indirmeye başlar. Shift ile tıklarsan sormadan gönderir.";
+      ? t("seriesHint")
+      : t("enterHint");
     ui.hint.classList.toggle("series", Boolean(suggestion.series));
     ui.panel.classList.add("open");
     ui.input.focus({ preventScroll: true });
@@ -289,7 +304,7 @@
   async function send(fileName, suggested = "") {
     if (busy || !currentVideo) return;
     busy = true;
-    setState("busy", "Gönderiliyor…");
+    setState("busy", t("sending"));
     const src = currentVideo.currentSrc || currentVideo.src || "";
     let result;
     try {
@@ -306,16 +321,16 @@
         videoSrc: src.startsWith("blob:") ? "" : src,
       });
     } catch {
-      result = { ok: false, error: "Eklenti yeniden yüklendi; sayfayı yenileyin." };
+      result = { ok: false, error: t("reloaded") };
     }
     if (result && result.ok) {
-      setState("ok", "Gönderildi");
+      setState("ok", t("sent"));
     } else {
-      setState("err", (result && result.error && result.error.length < 48) ? result.error : "Uygulama açılamadı");
+      setState("err", (result && result.error && result.error.length < 48) ? result.error : t("appFailed"));
     }
     setTimeout(() => {
       busy = false;
-      setState(null, "İndir");
+      setState(null, t("download"));
       scheduleHide();
     }, 2200);
   }

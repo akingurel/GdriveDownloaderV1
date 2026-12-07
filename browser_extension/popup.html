@@ -15,7 +15,7 @@
           <img src="icons/32.png" alt="" width="22" height="22">
           <span>Omreel</span>
         </div>
-        <span id="app-status" class="pill">Kontrol ediliyor</span>
+        <span id="app-status" class="pill" data-t="checking">Kontrol ediliyor</span>
       </header>
 
       <section class="page">
@@ -27,29 +27,30 @@
       </section>
 
       <form class="send glass" id="send-form" autocomplete="off">
-        <label for="name">Dosya adı</label>
+        <label for="name" data-t="fileName">Dosya adı</label>
         <input id="name" type="text" spellcheck="false" maxlength="180">
         <div class="hint" id="hint"></div>
-        <div class="where" id="where" role="radiogroup" aria-label="Nereye">
-          <button type="button" role="radio" data-value="local">Bilgisayar</button>
+        <div class="where" id="where" role="radiogroup" aria-label="Nereye" data-t-aria="where">
+          <button type="button" role="radio" data-value="local" data-t="pc">Bilgisayar</button>
           <button type="button" role="radio" data-value="drive">Drive</button>
         </div>
         <button type="submit" class="primary" id="send-page" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M5 20h14"/></svg>
-          <span>Bu videoyu indir</span>
+          <span data-t="thisVideo">Bu videoyu indir</span>
         </button>
         <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
       </form>
 
       <section class="streams">
         <div class="section-head">
-          <h2>Yakalanan akışlar</h2>
+          <h2 data-t="captured">Yakalanan akışlar</h2>
           <span id="count" class="count"></span>
         </div>
         <div id="media-list" class="list"></div>
       </section>
     </main>
 
+    <script src="strings.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

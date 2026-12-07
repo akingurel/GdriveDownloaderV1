@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import parse_qs, urlparse
@@ -20,6 +21,29 @@ DEFAULT_UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 AUTO_FORMAT = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+HEIGHTS = (2160, 1440, 1080, 720, 480, 360)
+AUDIO_FORMATS = ("mp3", "m4a")
+CONTAINERS = ("auto", "mp4", "mkv")
+
+
+def preset_format(max_height: int = 0, container: str = "auto", mode: str = "video",
+                  audio_format: str = "mp3") -> dict:
+    """Ayarlardaki tercihten yt-dlp biçim seçimi: {'spec', 'merge', 'audio'}.
+
+    max_height 0 ise sınır yok. MP4'te tarayıcıların ve telefonların sorunsuz oynattığı
+    H.264 + AAC önce denenir; yoksa en iyisi alınıp MP4'e birleştirilir."""
+    if mode == "audio":
+        audio = audio_format if audio_format in AUDIO_FORMATS else "mp3"
+        return {"spec": "bestaudio[ext=m4a]/bestaudio/best", "merge": "", "audio": audio}
+    h = f"[height<={int(max_height)}]" if max_height else ""
+    if container == "mp4":
+        spec = (f"bv*{h}[vcodec^=avc]+ba[ext=m4a]/bv*{h}[ext=mp4]+ba[ext=m4a]/"
+                f"bv*{h}+ba/b{h}/bv*+ba/b")
+        return {"spec": spec, "merge": "mp4", "audio": ""}
+    if container == "mkv":
+        return {"spec": f"bv*{h}+ba/b{h}/bv*+ba/b", "merge": "mkv", "audio": ""}
+    spec = f"bv*{h}[ext=mp4]+ba[ext=m4a]/bv*{h}+ba/b{h}/bv*+ba/b"
+    return {"spec": spec, "merge": "", "audio": ""}
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -39,6 +63,7 @@ class Job:
     target: str = "local"  # "local" | "drive"
     format_spec: str = AUTO_FORMAT
     merge_format: str = ""
+    audio_format: str = ""  # "mp3" | "m4a": yalnız ses (bilgisayara indirirken dönüştürülür)
     resolved_url: str = ""
     prefer_media: bool = False
     file_name: str = ""  # kullanıcının verdiği ad (uzantısız)
@@ -166,6 +191,9 @@ def build_ydl_opts(job: Job, folder: str, hook=None, url: str = ""):
     }
     if job.merge_format:
         opts["merge_output_format"] = job.merge_format
+    if job.audio_format in AUDIO_FORMATS:
+        opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": job.audio_format,
+                                   "preferredquality": "192"}]
     runtime = js_runtime()
     if runtime:
         opts["js_runtimes"] = {runtime[0]: {"path": runtime[1]}}
@@ -541,18 +569,72 @@ def unique_drive_name(rclone: str, remote: str, folder: str, name: str) -> str:
     return f"{stem} ({os.getpid()}).{ext}"
 
 
+def _read_chunk(stream):
+    """Ne geldiyse onu döndürür (en çok 8 KB); satır sonunu ya da tamponun dolmasını beklemez."""
+    if hasattr(stream, "read1"):
+        return stream.read1(8192)
+    return os.read(stream.fileno(), 8192)
+
+
 def _drain(stream, sink, keep=40):
     """Boruyu sonuna kadar okur; alt süreç tampon dolunca bloklanmasın.
-    sink bir liste ise son satırları tutar, kuyruk ise her satırı iletir."""
+
+    Satırlar hem \n hem \r ile ayrılır: ffmpeg ilerlemeyi yalnız \r ile, aynı satırın üstüne
+    yazar. readline() yalnız \n beklediği için uzun videolarda iş bitene kadar hiçbir ilerleme
+    görünmüyordu. sink bir liste ise son satırları tutar, kuyruk ise her satırı iletir."""
+    def emit(line):
+        if not line.strip():
+            return
+        if isinstance(sink, list):
+            sink.append(line)
+            del sink[:-keep]
+        else:
+            sink.put(line)
+
+    buffer = b""
     try:
-        for raw in iter(stream.readline, b""):
-            if isinstance(sink, list):
-                sink.append(raw)
-                del sink[:-keep]
-            else:
-                sink.put(raw)
+        while True:
+            chunk = _read_chunk(stream)
+            if not chunk:
+                break
+            buffer += chunk
+            parts = re.split(rb"[\r\n]", buffer)
+            buffer = parts.pop()
+            for line in parts:
+                emit(line)
     except (OSError, ValueError):
         pass
+    emit(buffer)
+
+
+class RateMeter:
+    """ffmpeg satırındaki "size=" değerinin zamanla artışından hız (bayt/sn) çıkarır."""
+
+    def __init__(self, window: float = 4.0):
+        self.window = window
+        self.samples = []
+
+    def feed(self, line: str, now: float | None = None):
+        m = _FF_SIZE.search(line)
+        if not m:
+            return None
+        unit = m.group(2).replace("i", "").upper()
+        factor = {"KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3}.get(unit, 1)
+        size = int(m.group(1)) * factor
+        now = time.time() if now is None else now
+        self.samples.append((now, size))
+        self.samples = [x for x in self.samples if now - x[0] <= self.window]
+        first = self.samples[0]
+        if now - first[0] <= 0 or size <= first[1]:
+            return None
+        return (size - first[1]) / (now - first[0])
+
+
+def _eta_text(seconds: float) -> str:
+    seconds = int(max(seconds, 0))
+    if seconds >= 3600:
+        return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel_event=None) -> str:
@@ -576,6 +658,8 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
         except JobError:
             pass  # eski paylaşım bağlantıları vb.: normal akışla dene
 
+    if on_progress:
+        on_progress(None, "Video bilgileri alınıyor", None, None)
     url, info = probe(job)
     cancelled()
     merging = bool(info.get("requested_formats"))
@@ -611,6 +695,7 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
     producer = consumer = None
     uploaded = False
     try:
+        started = time.time()
         producer = _track(subprocess.Popen(
             args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW,
         ))
@@ -629,6 +714,9 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
         reader.start()
 
         tail = []
+        meter = RateMeter()
+        if on_progress:
+            on_progress(None, "İndirme başladı", None, None)
         while True:
             # iptal, yeni satır gelmese de (ağ durduğunda) çeyrek saniyede fark edilir
             if cancel_event.wait(0.25):
@@ -644,6 +732,12 @@ def stream_to_drive(job: Job, remote: str, folder: str, on_progress=None, cancel
                     tail = (tail + [part])[-8:]
                     ratio, note = parse_progress(part, duration)
                     speed, eta = parse_rate(part)
+                    if speed is None:
+                        speed = meter.feed(part)
+                        if speed and ratio is not None and duration and ratio > 0:
+                            # kalan süre: aktarılan oran ve geçen süreden tahmin
+                            elapsed = time.time() - started
+                            eta = eta or _eta_text(elapsed * (1 - ratio) / ratio)
                     if on_progress and (ratio is not None or note or speed):
                         on_progress(ratio, note, speed, eta)
             if done:

@@ -30,6 +30,7 @@ datas = [
     ('ui/index.html', 'ui'),
     ('ui/app.css', 'ui'),
     ('ui/app.js', 'ui'),
+    ('ui/i18n.js', 'ui'),
 ]
 
 a = Analysis(
@@ -37,7 +38,7 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=['media_meta'],
+    hiddenimports=['media_meta', 'i18n', 'library', 'version'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

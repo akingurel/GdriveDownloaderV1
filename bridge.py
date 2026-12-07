@@ -46,6 +46,12 @@ def load_config() -> dict:
     cfg.setdefault("rclone_remote", "gdrive")
     cfg.setdefault("drive_folder", "Omreel")  # mevcut kurulumlar kendi klasörünü (VideoIndirici) korur
     cfg.setdefault("last_target", "local")
+    # indirme ve görünüm varsayılanları (Ayarlar)
+    cfg.setdefault("language", "tr")
+    cfg.setdefault("max_height", 1080)
+    cfg.setdefault("container", "mp4")
+    cfg.setdefault("mode", "video")
+    cfg.setdefault("audio_format", "mp3")
     if changed:
         save_config(cfg)
     return cfg

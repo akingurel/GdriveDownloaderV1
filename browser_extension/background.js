@@ -1,4 +1,5 @@
 // Omreel — arka plan: ağdan video yakalama ve uygulamaya gönderme.
+importScripts("strings.js");
 
 const APP_URL = "http://127.0.0.1:47613";
 const MAX_ITEMS = 40;
@@ -190,9 +191,22 @@ async function postJob(payload) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 }
 
+// Uygulamanın dilini sakla; içerik betikleri ve popup storage'dan okur, sağ tık menüsü burada güncellenir.
+async function syncLanguage(data) {
+  if (data && (data.language === "tr" || data.language === "en")) {
+    await chrome.storage.local.set({ language: data.language });
+  }
+}
+
+function refreshMenu() {
+  chrome.contextMenus.update("vi-send", { title: t("downloadWith") }, () => void chrome.runtime.lastError);
+}
+loadLanguage(refreshMenu);
+
 async function appRunning() {
   try {
     const res = await fetch(`${APP_URL}/ping`, { cache: "no-store" });
+    if (res.ok) await syncLanguage(await res.json().catch(() => null));
     return res.ok;
   } catch {
     return false;
@@ -243,7 +257,7 @@ async function sendToApp({ pageUrl, mediaUrl, referer, mediaReferer, title, pref
     }
   }
   closeLauncher();
-  return { ok: false, error: "Uygulama açılamadı. Omreel'i başlatıp tekrar deneyin." };
+  return { ok: false, error: t("appFailedLong") };
 }
 
 // Sayfa adresi değişmeden video değiştiğinde (dizi bölümü, oynatma listesi) eski akış seçilmesin:
@@ -313,6 +327,7 @@ async function defaultTarget() {
   try {
     const res = await fetch(`${APP_URL}/ping`, { cache: "no-store" });
     const data = await res.json();
+    await syncLanguage(data);
     if (data.defaultTarget === "local" || data.defaultTarget === "drive") {
       await chrome.storage.local.set({ defaultTarget: data.defaultTarget });
       return data.defaultTarget;
@@ -438,11 +453,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // --- Sağ tık menüsü ---------------------------------------------------------
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
+  await loadLanguage();
+  appRunning(); // uygulama açıksa dili hemen al
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: "vi-send",
-      title: "Omreel ile indir",
+      title: t("downloadWith"),
       contexts: ["page", "video", "link", "frame"],
     });
   });

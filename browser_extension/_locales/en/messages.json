@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Omreel"
+  },
+  "extDesc": {
+    "message": "Catches the video playing on the page and sends it to the Omreel app in one click."
+  }
+}

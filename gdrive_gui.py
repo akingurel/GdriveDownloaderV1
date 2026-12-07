@@ -24,8 +24,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import bridge
+import i18n
 import jobs
 import library
+from i18n import tr_text
 import ytdlp_update
 
 from version import APP_NAME, __version__ as APP_VERSION  # noqa: E402
@@ -33,7 +35,6 @@ APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
 RES_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 HISTORY_FILE = bridge.config_dir() / "history.json"
 COVERS_DIR = bridge.config_dir() / "covers"
-FORMAT_AUTO_LABEL = "Otomatik, en iyi kalite"
 
 SUPPORTED_SOURCES = {
     "drive.google.com": "Google Drive", "docs.google.com": "Google Drive",
@@ -82,16 +83,46 @@ def default_download_folder():
 def format_size(size):
     if not size:
         return None
+    sep = "," if i18n.language() == "tr" else "."
     for unit in ("B", "KB", "MB", "GB"):
         if size < 1024:
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}".replace(".", ",")
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}".replace(".", sep)
         size /= 1024
-    return f"{size:.1f} TB".replace(".", ",")
+    return f"{size:.1f} TB".replace(".", sep)
 
 
-def build_format_options(info):
-    """[(etiket, format_spec, birleştirme_biçimi)] — ilki her zaman otomatik."""
-    options = [(FORMAT_AUTO_LABEL, jobs.AUTO_FORMAT, "")]
+def describe_default(cfg):
+    """Ayarlardaki varsayılanın kısa anlatımı: '1080p, MP4' / 'Yalnız ses, MP3'."""
+    if cfg.get("mode") == "audio":
+        return f"Yalnız ses, {str(cfg.get('audio_format', 'mp3')).upper()}"
+    height = int(cfg.get("max_height") or 0)
+    parts = [f"{height}p" if height else tr_text("En iyi kalite")]
+    if cfg.get("container") in ("mp4", "mkv"):
+        parts.append(cfg["container"].upper())
+    return ", ".join(parts)
+
+
+def default_choice(cfg):
+    return jobs.preset_format(int(cfg.get("max_height") or 0), cfg.get("container", "auto"),
+                              cfg.get("mode", "video"), cfg.get("audio_format", "mp3"))
+
+
+def option(label, choice):
+    return {"label": tr_text(label), "spec": choice["spec"], "merge": choice["merge"], "audio": choice["audio"]}
+
+
+def build_format_options(info, cfg=None):
+    """Kalite listesi: Ayarlardaki varsayılan, hazır seçenekler, ardından sitenin kendi biçimleri."""
+    cfg = cfg or {}
+    container = cfg.get("container", "auto")
+    options = [option(f"Ayarlardaki varsayılan ({tr_text(describe_default(cfg))})", default_choice(cfg)),
+               option("En iyi kalite", jobs.preset_format(0, container))]
+    top = max([f.get("height") or 0 for f in info.get("formats") or []] or [0])
+    for h in jobs.HEIGHTS:
+        if not top or h < top:
+            options.append(option(f"{h}p'ye kadar", jobs.preset_format(h, container)))
+    for audio in jobs.AUDIO_FORMATS:
+        options.append(option(f"Yalnız ses, {audio.upper()}", jobs.preset_format(mode="audio", audio_format=audio)))
     rows, seen = [], set()
     for item in info.get("formats") or []:
         fid = item.get("format_id")
@@ -100,7 +131,7 @@ def build_format_options(info):
         height = item.get("height")
         ext = (item.get("ext") or "?").lower()
         has_audio = item.get("acodec") not in (None, "none")
-        parts = [f"{height}p" if height else "Kaynak"]
+        parts = [f"{height}p" if height else tr_text("Kaynak")]
         if item.get("fps"):
             parts.append(f"{int(item['fps'])} fps")
         parts.append(ext.upper())
@@ -120,7 +151,7 @@ def build_format_options(info):
         seen.add(label)
         rows.append((height or 0, label, spec, merge))
     rows.sort(key=lambda r: r[0], reverse=True)
-    options += [(label, spec, merge) for _, label, spec, merge in rows]
+    options += [{"label": label, "spec": spec, "merge": merge, "audio": ""} for _, label, spec, merge in rows]
     return options
 
 
@@ -198,6 +229,19 @@ def file_cover(entry):
     return cover or data_uri_of(COVERS_DIR / f"f_{entry['id']}.jpg")
 
 
+def localize(kind, data):
+    """Arayüze giden olaydaki kullanıcı metinlerini seçili dile çevirir (kopya üzerinde)."""
+    if not isinstance(data, dict) or i18n.language() == "tr":
+        return data
+    if kind == "item":
+        return dict(data, note=tr_text(data.get("note")), source=tr_text(data.get("source")))
+    if kind in ("preview_error", "drive", "ytdlp_check") and data.get("message"):
+        return dict(data, message=tr_text(data["message"]))
+    if kind == "incoming":
+        return dict(data, source=tr_text(data.get("source")))
+    return data
+
+
 def history_cover(item_id):
     if not item_id or not all(c.isalnum() for c in str(item_id)):
         return None
@@ -254,7 +298,8 @@ class Core:
         self.cover_thread_started = False
         # /ping eklentiye yalnız varsayılan hedefi söyler (gizli bilgi yok).
         self.server = bridge.start_server(self.on_bridge_job, cfg["token"],
-                                          info=lambda: {"defaultTarget": self.cfg.get("last_target", "local")})
+                                          info=lambda: {"defaultTarget": self.cfg.get("last_target", "local"),
+                                                       "language": self.cfg.get("language", "tr")})
         threading.Thread(target=self.worker_loop, daemon=True).start()
         threading.Thread(target=self.update_ytdlp, daemon=True).start()
         threading.Thread(target=self.check_drive, daemon=True).start()
@@ -277,6 +322,7 @@ class Core:
     def emit(self, kind, data=None):
         if kind == "focus":
             threading.Thread(target=self.raise_window, daemon=True).start()
+        data = localize(kind, data)
         with self.lock:
             self.events.append({"kind": kind, "data": data})
             while len(self.events) > 2000:
@@ -300,7 +346,8 @@ class Core:
             "autoStart": bool(self.cfg.get("auto_start")),
             "drive": {"state": self.drive_state,
                       "where": f"{self.cfg['rclone_remote']}:{self.cfg['drive_folder']}"},
-            "queue": sorted(self.items.values(), key=lambda x: x["created"]),
+            "queue": [localize("item", i) for i in sorted(self.items.values(), key=lambda x: x["created"])],
+            "settings": self.settings(),
             "history": [dict(r, cover=history_cover(r.get("id"))) for r in self.history[:120]],
         }
 
@@ -310,6 +357,7 @@ class Core:
             self.emit("focus")
             return
         job = jobs.job_from_payload(payload)
+        self.apply_default(job)
         from_protocol = bool(payload.get("fromProtocol"))
         # Tarayıcıdaki ad penceresinden gelen iş hemen başlar; protokol bağlantısı (her web sayfası
         # açabilir) asla kendiliğinden başlamaz.
@@ -342,13 +390,13 @@ class Core:
                 job.resolved_url = used
                 if not job.title:
                     job.title = info.get("title") or ""
-                options = build_format_options(info)
+                options = build_format_options(info, self.cfg)
                 self.formats[ctx] = options
                 cover, accent = media_meta.cover(media_meta.best_thumbnail(info) or job.poster, job.referer)
                 preview = {
                     "ctx": ctx, "title": jobs.pick_stem(job, used, info), "source": detect_source(job.display_url),
                     "duration": info.get("duration"), "height": info.get("height"),
-                    "cover": cover, "accent": accent, "formats": [label for label, _, _ in options],
+                    "cover": cover, "accent": accent, "formats": [o["label"] for o in options],
                 }
                 self.previews[ctx] = preview
                 self.emit("preview", preview)
@@ -368,10 +416,10 @@ class Core:
         if job is None or job.display_url != url:
             job = jobs.Job(page_url=url)
         job = jobs.Job(**{**job.__dict__})
-        options = self.formats.get(ctx) or [(FORMAT_AUTO_LABEL, jobs.AUTO_FORMAT, "")]
+        options = self.formats.get(ctx) or [option("Ayarlardaki varsayılan", default_choice(self.cfg))]
         index = data.get("format") if isinstance(data.get("format"), int) else 0
-        if 0 <= index < len(options):
-            _, job.format_spec, job.merge_format = options[index]
+        chosen = options[index] if 0 <= index < len(options) else options[0]
+        job.format_spec, job.merge_format, job.audio_format = chosen["spec"], chosen["merge"], chosen["audio"]
         if "fileName" in data:
             job.file_name = jobs.clean_file_name(data.get("fileName"))
         target = "drive" if data.get("target") == "drive" else "local"
@@ -637,10 +685,64 @@ class Core:
                                  speed=d.get("speed") or 0, eta=eta_text(d.get("eta")),
                                  note=f"{format_size(done) or '0 B'} / {format_size(total) or '?'}")
             elif d.get("status") == "finished":
-                self.update_item(item_id, speed=0, eta="", note="Birleştiriliyor")
+                job = self.jobs.get(item_id)
+                note = "Ses dönüştürülüyor" if job and job.audio_format else "Birleştiriliyor"
+                self.update_item(item_id, speed=0, eta="", note=note)
         return hook
 
     # ayarlar
+    SETTING_RULES = {
+        "language": lambda v: v in i18n.LANGS,
+        "max_height": lambda v: v in (0,) + jobs.HEIGHTS,
+        "container": lambda v: v in jobs.CONTAINERS,
+        "mode": lambda v: v in ("video", "audio"),
+        "audio_format": lambda v: v in jobs.AUDIO_FORMATS,
+        "auto_start": lambda v: isinstance(v, bool),
+        "last_target": lambda v: v in ("local", "drive"),
+        "drive_folder": lambda v: isinstance(v, str) and 0 < len(v.strip()) <= 120 and not any(c in v for c in '\\:*?"<>|'),
+    }
+
+    def settings(self):
+        keys = ("language", "max_height", "container", "mode", "audio_format", "auto_start", "last_target",
+                "drive_folder", "rclone_remote")
+        return {k: self.cfg.get(k) for k in keys} | {"folder": self.download_folder,
+                                                    "defaultLabel": tr_text(describe_default(self.cfg))}
+
+    def set_setting(self, key, value):
+        rule = self.SETTING_RULES.get(key)
+        if key == "max_height":
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                return False
+        if key == "drive_folder" and isinstance(value, str):
+            value = value.strip().strip("/")
+        if not rule or not rule(value):
+            return False
+        self.cfg[key] = value
+        bridge.save_config(self.cfg)
+        if key == "language":
+            i18n.set_language(value)
+        if key == "last_target" and value == "drive":
+            threading.Thread(target=self.check_drive, daemon=True).start()
+        self.emit("settings", self.settings())
+        return True
+
+    def apply_default(self, job):
+        choice = default_choice(self.cfg)
+        job.format_spec, job.merge_format, job.audio_format = choice["spec"], choice["merge"], choice["audio"]
+
+    def check_ytdlp_now(self):
+        def run():
+            import yt_dlp.version
+            try:
+                new = ytdlp_update.check_and_update(yt_dlp.version.__version__, force=True)
+            except Exception as e:
+                self.emit("ytdlp_check", {"ok": False, "message": str(e)})
+                return
+            self.emit("ytdlp_check", {"ok": True, "downloaded": new})
+        threading.Thread(target=run, daemon=True).start()
+
     def set_target(self, target):
         self.cfg["last_target"] = "drive" if target == "drive" else "local"
         bridge.save_config(self.cfg)
@@ -656,6 +758,7 @@ class Core:
             self.download_folder = folder
             self.cfg["download_folder"] = folder
             bridge.save_config(self.cfg)
+            self.emit("settings", self.settings())
 
     def check_drive(self):
         if not jobs.rclone_path():
@@ -762,33 +865,33 @@ class Api:
             os.startfile(self._core.file_path(fid)["path"])
             return {"ok": True}
         except (jobs.JobError, OSError) as e:
-            return {"ok": False, "message": str(e)}
+            return {"ok": False, "message": tr_text(str(e))}
 
     def file_reveal(self, fid):
         try:
             reveal_in_explorer(self._core.file_path(fid)["path"])
             return {"ok": True}
         except jobs.JobError as e:
-            return {"ok": False, "message": str(e)}
+            return {"ok": False, "message": tr_text(str(e))}
 
     def file_rename(self, fid, name):
         try:
             return {"ok": True, "name": self._core.file_rename(str(fid), str(name or ""))}
         except jobs.JobError as e:
-            return {"ok": False, "message": str(e)}
+            return {"ok": False, "message": tr_text(str(e))}
 
     def file_trash(self, fid):
         try:
             self._core.file_trash(str(fid))
             return {"ok": True}
         except jobs.JobError as e:
-            return {"ok": False, "message": str(e)}
+            return {"ok": False, "message": tr_text(str(e))}
 
     def file_to_drive(self, fid):
         try:
             return {"ok": True, "id": self._core.file_to_drive(str(fid))}
         except jobs.JobError as e:
-            return {"ok": False, "message": str(e)}
+            return {"ok": False, "message": tr_text(str(e))}
 
     def open_folder(self):
         try:
@@ -812,6 +915,19 @@ class Api:
 
     def connect_drive(self):
         self._core.connect_drive()
+
+    def get_settings(self):
+        return self._core.settings()
+
+    def set_setting(self, key, value):
+        return self._core.set_setting(str(key), value)
+
+    def check_ytdlp(self):
+        self._core.check_ytdlp_now()
+
+    def open_repo(self):
+        import webbrowser
+        webbrowser.open("https://github.com/akingurel/Omreel")
 
     def start_drag(self):
         """Başlık çubuğuna basıldı: sol tuş bırakılana kadar pencereyi imleçle taşı.
@@ -948,6 +1064,7 @@ def main():
         run_ytdlp_worker(sys.argv[2:])
         return
     cfg = bridge.load_config()
+    i18n.set_language(cfg.get("language", "tr"))
     url = extract_start_url(sys.argv)
     if bridge.forward_to_running({"pageUrl": url, "fromProtocol": True} if url else {}, cfg["token"]):
         return

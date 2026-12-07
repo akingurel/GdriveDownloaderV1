@@ -12,7 +12,7 @@ Numaralama: MAJOR.MINOR.PATCH (https://semver.org/lang/tr/)
 """
 
 APP_NAME = "Omreel"
-__version__ = "0.5.2"
+__version__ = "0.6.0"
 
 
 def version_tuple(version: str = __version__):
