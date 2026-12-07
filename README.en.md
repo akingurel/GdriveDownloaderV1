@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/01-indirme.png" alt="Download screen: Spring is downloading and the window takes on the film's colours" width="900">
+  <img src="docs/screenshots/en/01-download.png" alt="Download screen: Spring is downloading and the window takes on the film's colours" width="900">
 </p>
 
 > The app's interface is in Turkish.
@@ -48,14 +48,19 @@ Under the hood it runs [yt-dlp](https://github.com/yt-dlp/yt-dlp), so it support
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/screenshots/02-dosyalar.png" alt="Files view: episodes grouped into a series, plus single films"></td>
-    <td width="32%"><img src="docs/screenshots/04-eklenti.png" alt="Naming popup over a video in the browser, with the episode number bumped and Drive selected as the target"></td>
+    <td width="68%"><img src="docs/screenshots/en/02-files.png" alt="Files view: episodes grouped into a series, plus single films"></td>
+    <td width="32%"><img src="docs/screenshots/en/04-extension.png" alt="Naming popup over a video in the browser, with the episode number bumped and Drive selected as the target"></td>
   </tr>
   <tr>
     <td align="center"><sub>Files: series, covers and moving to Drive</sub></td>
     <td align="center"><sub>Naming popup and target choice in the browser</sub></td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/screenshots/en/05-settings.png" alt="Settings screen: language, download folder, default target, maximum resolution and format, Drive folder, yt-dlp updates" width="900">
+  <br><sub>Settings: language, default quality and format, folders and updates</sub>
+</p>
 
 ## How it works
 

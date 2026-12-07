@@ -128,7 +128,7 @@ function renderHero() {
   const indeterminate = item.status === "active" && !ratio;
   track.classList.toggle("waiting", indeterminate);
   $("now-fill").style.width = `${Math.round((item.status === "done" ? 1 : ratio) * 100)}%`;
-  $("fig-pct").textContent = indeterminate ? "—" : `%${Math.round(ratio * 100)}`;
+  $("fig-pct").textContent = indeterminate ? "—" : t("fig.pct", { n: Math.round(ratio * 100) });
   $("fig-speed").textContent = speedText(item.speed);
   $("fig-eta").textContent = item.eta || "—";
   const note = $("now-note");

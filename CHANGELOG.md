@@ -4,6 +4,13 @@ Omreel'deki önemli değişiklikler bu dosyada tutulur. Biçim [Keep a Changelog
 
 ## [Yayımlanmadı]
 
+### Düzeltilenler
+- İngilizce arayüzde yüzde "62%", dosya tarihleri "Dec 7, 2026" biçiminde gösteriliyor.
+- Ayarlar ekranı varsayılan pencere boyutuna kaydırmadan sığıyor.
+
+### Belgeler
+- README'ye Ayarlar ekranı eklendi; İngilizce README İngilizce ekran görüntülerini kullanıyor.
+
 ## [0.6.0] - 2026-12-07
 
 ### Eklenenler

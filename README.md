@@ -55,6 +55,11 @@ Arka planda [yt-dlp](https://github.com/yt-dlp/yt-dlp) çalışır. Yani YouTube
   </tr>
 </table>
 
+<p align="center">
+  <img src="docs/screenshots/05-ayarlar.png" alt="Ayarlar ekranı: dil, indirme klasörü, varsayılan hedef, en yüksek çözünürlük ve biçim, Drive klasörü, yt-dlp güncellemesi" width="900">
+  <br><sub>Ayarlar: dil, varsayılan kalite ve biçim, klasörler ve güncellemeler</sub>
+</p>
+
 ## Nasıl çalışır
 
 ```mermaid

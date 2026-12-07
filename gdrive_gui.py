@@ -91,6 +91,17 @@ def format_size(size):
     return f"{size:.1f} TB".replace(".", sep)
 
 
+MONTHS_EN = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def file_date(ts):
+    """Dosyalar ekranındaki tarih: TR '07.12.2026 09:10', EN 'Dec 7, 2026 09:10'."""
+    d = datetime.fromtimestamp(ts)
+    if i18n.language() == "en":
+        return f"{MONTHS_EN[d.month - 1]} {d.day}, {d.year} {d:%H:%M}"
+    return d.strftime("%d.%m.%Y %H:%M")
+
+
 def describe_default(cfg):
     """Ayarlardaki varsayılanın kısa anlatımı: '1080p, MP4' / 'Yalnız ses, MP3'."""
     if cfg.get("mode") == "audio":
@@ -528,7 +539,7 @@ class Core:
                     missing.append(e)
                 items.append({
                     "id": e["id"], "name": e["name"], "ext": e["ext"].upper(), "size": format_size(e["size"]) or "",
-                    "bytes": e["size"], "mtime": e["mtime"], "date": datetime.fromtimestamp(e["mtime"]).strftime("%d.%m.%Y %H:%M"),
+                    "bytes": e["size"], "mtime": e["mtime"], "date": file_date(e["mtime"]),
                     "series": e["series"], "number": e["number"], "source": e["source"], "kind": e["kind"],
                     "cover": cover, "moving": e["id"] in self.moving_ids(),
                 })
